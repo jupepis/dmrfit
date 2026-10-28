@@ -18,6 +18,24 @@
     y / sum(y)
 }
 
+#' Bandwidth of a two-dimensional kernel density estimate in one direction
+#'
+#' The default of \code{MASS::kde2d()}, \code{MASS::bandwidth.nrd()}, is zero when more than half of the draws are
+#' equal (interquartile range 0), for example the few draws of a rarely included edge that come from one stretch of the
+#' chain where the value did not change. Then the bandwidth of \code{stats::density()} (\code{stats::bw.nrd0()},
+#' which falls back to the standard deviation and then to the size of the values) is used instead, on the scale of
+#' \code{MASS::kde2d()} (4 times the kernel standard deviation, with the constant 1.06 of
+#' \code{MASS::bandwidth.nrd()} in place of the 0.9 of \code{stats::bw.nrd0()}).
+#'
+#' @param v draws in one direction
+#' @return the bandwidth
+#' @noRd
+.paper_kde2_bandwidth <- function(v) {
+    h <- MASS::bandwidth.nrd(v)
+    if (!is.finite(h) || h <= 0) h <- 4 * 1.06 / 0.9 * stats::bw.nrd0(v)
+    h
+}
+
 #' Grid probabilities of a two-dimensional kernel density estimate
 #'
 #' @param x draws [draws x 2]
@@ -26,7 +44,8 @@
 #' @return the density on the n_grid x n_grid grid, floored and normalized as in \code{.paper_kde_grid()}
 #' @noRd
 .paper_kde2_grid <- function(x, lims, n_grid) {
-    z <- MASS::kde2d(x[, 1], x[, 2], n = n_grid, lims = lims)$z
+    h <- c(.paper_kde2_bandwidth(x[, 1]), .paper_kde2_bandwidth(x[, 2]))
+    z <- MASS::kde2d(x[, 1], x[, 2], h = h, n = n_grid, lims = lims)$z
     z[z < .Machine$double.xmin] <- .Machine$double.xmin
     z / sum(z)
 }
@@ -190,8 +209,8 @@ paper_edge_pairs <- function(truth, seed) {
 #' indicator and of the draws, the switch rate of the indicator and its efficiency (the switch rate over 2 p (1 - p),
 #' the rate of independent draws with the same inclusion probability p), the Monte Carlo standard error of the
 #' inclusion probability, \code{sqrt(p (1 - p) / ESS)} (0 for an indicator that never switches), and the move counts.
-#' Per threshold: the posterior mean, SD and ESS. For the run: the time, the acceptance rates and the number of kept
-#' iterations.
+#' Per threshold: the posterior mean, SD and ESS. For the run: the machine (its node name), the time, the acceptance
+#' rates and the number of kept iterations.
 #'
 #' @param fit output of \code{paper_edge_sampler()}
 #' @param seconds_total run time including the ingredients (default: the sampler's time)
@@ -223,7 +242,8 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
     thr <- D[, seq_len(n_thr), drop = FALSE]
     thresholds <- data.frame(threshold = seq_len(n_thr), mean = colMeans(thr), sd = apply(thr, 2, stats::sd),
                              ess = apply(thr, 2, .paper_ess))
-    run <- data.frame(method = fit$method, seconds = seconds_total, seconds_sampler = fit$seconds_elapsed,
+    run <- data.frame(method = fit$method, host = Sys.info()[["nodename"]], seconds = seconds_total,
+                      seconds_sampler = fit$seconds_elapsed,
                       kept_iterations = T_kept, block_acceptance = fit$block_acceptance,
                       add_acceptance = sum(ec[, "add_acc"]) / max(1, sum(ec[, "add_try"])),
                       delete_acceptance = sum(ec[, "del_acc"]) / max(1, sum(ec[, "del_try"])),
@@ -273,18 +293,22 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
 #' @param pairs output of \code{paper_edge_pairs()}, or NULL
 #' @param n_thr number of thresholds
 #' @param min_pip smallest PIP (run and reference) for the moments given inclusion
-#' @return a list with \code{edges} (SD ratio and standardized mean difference given inclusion, marginal overlap of
-#'   point mass and slab and of the slab alone), \code{thresholds} (standardized mean difference, SD ratio, overlap),
-#'   \code{pairs} (bivariate overlap, of both interactions included alone, co-inclusion total variation) and the
-#'   one-row \code{data_set} (B1 median SD ratio, B3 standardized mean difference, B4 thresholds, B5 overlap with B6
-#'   the slab, B7 threshold overlap, B8 bivariate overlap with the both-included part)
+#' @return a list with \code{edges} (SD ratio given inclusion, the standardized mean difference given inclusion as
+#'   the change in the distance from zero, (|mean| - |reference mean|) / reference SD, negative when the run's
+#'   posterior lies closer to zero than the reference's, and its absolute version |mean - reference mean| / reference
+#'   SD, marginal overlap of point mass and slab and of the slab alone), \code{thresholds}
+#'   (standardized mean difference, SD ratio, overlap), \code{pairs} (bivariate overlap, of both interactions included
+#'   alone, co-inclusion total variation) and the one-row \code{data_set} (B1 median SD ratio, B3 the means of the
+#'   two standardized mean differences (MSD and MASD), B4 thresholds, B5 overlap with B6 the slab, B7 threshold
+#'   overlap, B8 bivariate overlap with the both-included part)
 #' @noRd
 .metrics_continuous <- function(e, r, ts, tr, draws, reference_draws, pairs, n_thr, min_pip) {
     K <- nrow(e)
     with_draws <- !is.null(draws) && !is.null(reference_draws)
     cond_ok <- e$pip > min_pip & r$pip > min_pip & is.finite(e$csd) & is.finite(r$csd) & r$csd > 0
     edges <- data.frame(sd_ratio = ifelse(cond_ok, e$csd / r$csd, NA_real_),
-                        mean_std = ifelse(cond_ok, (e$cmean - r$cmean) / r$csd, NA_real_),
+                        mean_std = ifelse(cond_ok, (abs(e$cmean) - abs(r$cmean)) / r$csd, NA_real_),
+                        mean_std_abs = ifelse(cond_ok, abs(e$cmean - r$cmean) / r$csd, NA_real_),
                         overlap = NA_real_, overlap_slab = NA_real_)
     if (with_draws) {
         for (k in seq_len(K)) {
@@ -308,7 +332,7 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
     }
     pair_value <- function(nm, v) if (is.null(pair_tab)) NA_real_ else pair_tab[[v]][pair_tab$pair == nm]
     data_set <- data.frame(sd_ratio = .median_finite(edges$sd_ratio), mean_std = .mean_finite(edges$mean_std),
-                           mean_std_abs = .mean_finite(abs(edges$mean_std)),
+                           mean_std_abs = .mean_finite(edges$mean_std_abs),
                            threshold_mean_std_abs = .mean_finite(abs(thresholds$mean_std)),
                            threshold_sd_ratio = .median_finite(thresholds$sd_ratio),
                            overlap = .mean_finite(edges$overlap), overlap_slab = .mean_finite(edges$overlap_slab),
@@ -360,28 +384,49 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
 #' E. Efficiency
 #'
 #' @param e,r per-interaction tables of the run and of the reference
-#' @param ts per-threshold table of the run
-#' @param run run table of the run (\code{paper_edge_summary()})
+#' @param ts,tr per-threshold tables of the run and of the reference
+#' @param run,run_ref run tables of the run and of the reference (\code{paper_edge_summary()})
 #' @param uncertain logical, the uncertain interactions
-#' @return a list with \code{edges} (ESS of the indicator and of the draws, switch efficiency, Monte Carlo floor of
-#'   the PIP error, Monte Carlo standard error of the reference PIP) and the one-row \code{data_set} (E1 run time, E2
-#'   ESS per second of the indicators of the uncertain edges, of the interactions and of the thresholds, E3 median
-#'   switch efficiency of the uncertain edges, E4 acceptance rates, E5 Monte Carlo floor)
+#' @return a list with \code{edges} (ESS of the indicator and of the draws, switch efficiency, the Monte Carlo
+#'   variance of the PIP error, se^2 + se_ref^2, Monte Carlo standard error of the reference PIP) and the one-row
+#'   \code{data_set}: E1 run time and run time relative to the reference, E2 ESS per kept iteration (mixing, which does
+#'   not depend on the machine) and per second of the indicators of the uncertain edges, of the interactions and of
+#'   the thresholds, and the relative efficiency (ESS per second over that of the reference) of each of the three
+#'   means, E3 median switch efficiency of the uncertain edges, E4 acceptance rates, E5 the Monte Carlo MSE, the mean
+#'   of se^2 + se_ref^2 over all and over the uncertain edges, the MSE of the PIPs expected from Monte Carlo error
+#'   alone. The relative measures are meaningful only if the run and the reference ran on the same machine:
+#'   \code{same_host} says whether the recorded machine names agree (NA when a summary has none).
 #' @noRd
-.metrics_efficiency <- function(e, r, ts, run, uncertain) {
+.metrics_efficiency <- function(e, r, ts, tr, run, run_ref, uncertain) {
     edges <- data.frame(ess_gamma = e$ess_gamma, ess_theta = e$ess_theta, switch_efficiency = e$switch_efficiency,
-                        mc_floor = sqrt(e$mc_se^2 + r$mc_se^2), mc_se_ref = r$mc_se)
-    data_set <- data.frame(seconds = run$seconds,
-                           ess_gamma_per_s = .mean_finite(edges$ess_gamma[uncertain]) / run$seconds,
-                           ess_gamma_min_per_s = .min_finite(edges$ess_gamma[uncertain]) / run$seconds,
-                           ess_theta_per_s = .mean_finite(edges$ess_theta) / run$seconds,
-                           ess_threshold_per_s = .mean_finite(ts$ess) / run$seconds,
-                           ess_threshold_min_per_s = .min_finite(ts$ess) / run$seconds,
+                        mc_var = e$mc_se^2 + r$mc_se^2, mc_se_ref = r$mc_se)
+    # mean ESS of the indicators of the uncertain edges, of the interactions and of the thresholds
+    ess_means <- function(x, thr) c(gamma = .mean_finite(x$ess_gamma[uncertain]), theta = .mean_finite(x$ess_theta),
+                                    threshold = .mean_finite(thr$ess))
+    ess <- ess_means(e, ts)
+    ess_ref <- ess_means(r, tr)
+    t <- run$seconds
+    t_ref <- run_ref$seconds
+    host <- if (is.null(run$host)) NA_character_ else run$host
+    host_ref <- if (is.null(run_ref$host)) NA_character_ else run_ref$host
+    data_set <- data.frame(seconds = t, relative_time = t / t_ref,
+                           same_host = if (is.na(host) || is.na(host_ref)) NA else host == host_ref,
+                           ess_gamma_per_iter = ess[["gamma"]] / run$kept_iterations,
+                           ess_gamma_min_per_iter = .min_finite(edges$ess_gamma[uncertain]) / run$kept_iterations,
+                           ess_theta_per_iter = ess[["theta"]] / run$kept_iterations,
+                           ess_threshold_per_iter = ess[["threshold"]] / run$kept_iterations,
+                           ess_threshold_min_per_iter = .min_finite(ts$ess) / run$kept_iterations,
+                           ess_gamma_per_s = ess[["gamma"]] / t,
+                           ess_theta_per_s = ess[["theta"]] / t,
+                           ess_threshold_per_s = ess[["threshold"]] / t,
+                           relative_efficiency_gamma = (ess[["gamma"]] / t) / (ess_ref[["gamma"]] / t_ref),
+                           relative_efficiency_theta = (ess[["theta"]] / t) / (ess_ref[["theta"]] / t_ref),
+                           relative_efficiency_threshold = (ess[["threshold"]] / t) / (ess_ref[["threshold"]] / t_ref),
                            switch_efficiency = .median_finite(edges$switch_efficiency[uncertain]),
                            block_acceptance = run$block_acceptance, add_acceptance = run$add_acceptance,
                            delete_acceptance = run$delete_acceptance, within_acceptance = run$within_acceptance,
-                           mc_floor = .mean_finite(edges$mc_floor),
-                           mc_floor_uncertain = .mean_finite(edges$mc_floor[uncertain]))
+                           mse_mc = .mean_finite(edges$mc_var),
+                           mse_mc_uncertain = .mean_finite(edges$mc_var[uncertain]))
     list(edges = edges, data_set = data_set)
 }
 
@@ -424,7 +469,7 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
     B <- .metrics_continuous(e, r, summary$thresholds, reference$thresholds, draws, reference_draws, pairs, n_thr,
                              min_pip)
     C <- .metrics_graph(e$pip, r$pip, present)
-    E <- .metrics_efficiency(e, r, summary$thresholds, summary$run, unc)
+    E <- .metrics_efficiency(e, r, summary$thresholds, reference$thresholds, summary$run, reference$run, unc)
 
     thresholds <- cbind(data.frame(threshold = seq_len(n_thr), true_mu = truth$true_pars[seq_len(n_thr)],
                                    ess = summary$thresholds$ess), B$thresholds)
