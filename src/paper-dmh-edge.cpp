@@ -22,13 +22,17 @@
 // the exact sampler with the draws in place of all response patterns.
 //
 // One iteration:
-//   (1) edge pass with the current draws. Each move reweights them, and new draws are made at the current state when
-//       the effective sample size of the weights falls below L / 2.
+//   (1) edge pass with draws made at the current state: those of the block move of the previous iteration if it was
+//       accepted (they were made at its proposal, which is the current state), new draws otherwise. Each move
+//       reweights them, and new draws are made at the current state when the effective sample size of the weights
+//       falls below L / 2.
 //   (2) FisherMALA block move as in dmrfit's DMH: new draws at the proposal give the gradient there and the ratio of
 //       normalizing constants. If the move is accepted, they become the current draws.
+// So the draws of an edge pass are never older than the pass, and their Monte Carlo error does not carry over from
+// one iteration to the next.
 //
-// Per iteration the sampler records the smallest effective sample size of the weights in the edge pass and the number
-// of new sets of draws made there.
+// Per iteration the sampler records the smallest effective sample size of the weights in the edge pass, whether new
+// draws were made at the start of the pass, and the number of new sets of draws made within it.
 
 // L draws at eta, each from an observed row followed by inner_sampler_n_iter Gibbs iterations (dmrfit's
 // gibbs_single_draw)
@@ -243,7 +247,8 @@ void dmh_edge_between_move(const EdgeModel& M, ExactState& St, const DMHLine& Lk
 // FisherMALA block move as in dmrfit's DMH: the proposal uses the gradient at the current state from the current
 // draws, and new draws at the proposal give the gradient there (for the reverse proposal) and the ratio of
 // normalizing constants. If the move is accepted, the new draws become the current draws (eta_0 = proposal).
-void dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St, arma::vec& eta_0,
+// Returns whether the move was accepted.
+bool dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St, arma::vec& eta_0,
                                const arma::mat& data, arma::uword L, arma::uword inner_sampler_n_iter,
                                BlockFisherMALA& F, const arma::uvec& A, arma::uword s,
                                arma::uword adaptive_stage_n_iter, EdgeCounters& counts, bool adapting,
@@ -275,7 +280,8 @@ void dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St,
     if(keep_stats){
         counts.block_tried++;
     }
-    if(R::unif_rand() < std::exp(log_a)){
+    bool accepted = R::unif_rand() < std::exp(log_a);
+    if(accepted){
         St.psi(A) = y;
         E.Y = E_new.Y;
         eta_0 = eta_proposed;
@@ -287,6 +293,7 @@ void dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St,
     if(adapting){
         fishermala_block_adapt(F, log_a, current.grad, proposed.grad, s + 1, adaptive_stage_n_iter);
     }
+    return accepted;
 }
 
 // DMH-MoMS edge-selection sampler
@@ -307,8 +314,8 @@ void dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St,
 // @param use_likelihood false switches the likelihood off (for checks: the sampler then targets the prior)
 // @param progress whether to show a progress bar
 // @return a list with the draws [nsim x n_pars], the Rao-Blackwellized inclusion probabilities, the move counts and
-//         acceptance rates, the smallest effective sample size of the weights and the new sets of draws per
-//         iteration, and the run time
+//         acceptance rates, the smallest effective sample size of the weights, whether new draws were made at the
+//         start of the edge pass and the new sets of draws made within it per iteration, and the run time
 // [[Rcpp::export]]
 Rcpp::List cpp_dmh_edge_sampler(const arma::vec& S, double n, const arma::mat& X, const arma::vec& freq,
                                 const arma::mat& data, const arma::uvec& n_categories, const arma::vec& pars,
@@ -374,7 +381,9 @@ Rcpp::List cpp_dmh_edge_sampler(const arma::vec& S, double n, const arma::mat& X
     arma::mat draws(M.n_pars, nsim, arma::fill::zeros);
     arma::vec sigma2_trace(n_iter, arma::fill::zeros);
     arma::vec ess_min(n_iter, arma::fill::ones);   // smallest effective sample size of the weights, relative to L
-    arma::uvec refreshes(n_iter, arma::fill::zeros); // new sets of draws made in the edge pass
+    arma::uvec pass_draws(n_iter, arma::fill::zeros); // 1 if new draws were made at the start of the edge pass
+    arma::uvec refreshes(n_iter, arma::fill::zeros); // new sets of draws made within the edge pass (ESS rule)
+    bool block_accepted = true; // the initial draws are made at the initial state
     EdgeCounters counts;
     counts.edge_counts.zeros(M.n_int, 6);
     counts.rb_sum.zeros(M.n_int);
@@ -403,6 +412,11 @@ Rcpp::List cpp_dmh_edge_sampler(const arma::vec& S, double n, const arma::mat& X
 
         // --- (1) edge pass (phase 3 and kept iterations): within move, then add/delete, edges in a random order ---
         if(selecting){
+            // draws at the current state: after a rejected block move the current draws were made at an earlier state
+            if(!block_accepted){
+                dmh_refresh_draws(M, E, St, eta_0, data, L, inner_sampler_n_iter);
+                pass_draws(s) = 1;
+            }
             edge_shuffle(edge_order);
             for(arma::uword idx = 0; idx < M.n_int; idx++){
                 arma::uword k = edge_order(idx);
@@ -430,8 +444,8 @@ Rcpp::List cpp_dmh_edge_sampler(const arma::vec& S, double n, const arma::mat& X
         // --- (2) FisherMALA block: all parameters (phases 1-2), or thresholds and present interactions ---
         arma::uvec A = selecting ? arma::uvec(arma::join_cols(thresholds, arma::find(St.gamma == 1) + M.n_thr))
                                  : all_pars;
-        dmh_fishermala_block_move(M, E, St, eta_0, data, L, inner_sampler_n_iter, F, A, s, adaptive_stage_n_iter,
-                                  counts, adapting, keep_stats);
+        block_accepted = dmh_fishermala_block_move(M, E, St, eta_0, data, L, inner_sampler_n_iter, F, A, s,
+                                                   adaptive_stage_n_iter, counts, adapting, keep_stats);
         sigma2_trace(s) = F.sigma2;
 
         if(s >= burnin && (s - burnin) % thin == 0){
@@ -459,6 +473,7 @@ Rcpp::List cpp_dmh_edge_sampler(const arma::vec& S, double n, const arma::mat& X
             Rcpp::Named("L") = L,
             Rcpp::Named("inner_sampler_n_iter") = inner_sampler_n_iter,
             Rcpp::Named("ess_min") = ess_min,
+            Rcpp::Named("pass_draws") = pass_draws,
             Rcpp::Named("refreshes") = refreshes),
         Rcpp::Named("seconds_elapsed") = seconds);
 }
