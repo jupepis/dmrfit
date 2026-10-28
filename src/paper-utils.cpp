@@ -241,7 +241,7 @@ EdgeLineEval edge_line_eval(const EdgeModel& M, const EdgeState& S, const EdgeDi
     if(!M.use_lik){
         return out;
     }
-    std::vector<double> lp(M.H + 1), dlp(M.H + 1);
+    std::vector<double> lp(M.H + 1), dlp(M.H + 1), w(M.H + 1);
     for(arma::uword p : D.nodes){
         arma::uword C = M.ncat(p);
         for(arma::uword n = 0; n < M.N; n++){
@@ -257,14 +257,17 @@ EdgeLineEval edge_line_eval(const EdgeModel& M, const EdgeState& S, const EdgeDi
                     mx = lp[h];
                 }
             }
+            // the category probabilities are w[h] / z, so each exponential is computed once
             double z = 0.0;
             for(arma::uword h = 0; h < C; h++){
-                z += std::exp(lp[h] - mx);
+                w[h] = std::exp(lp[h] - mx);
+                z += w[h];
             }
             double logZ = mx + std::log(z);
+            double inv_z = 1.0 / z;
             double e1 = 0.0, e2 = 0.0;
             for(arma::uword h = 0; h < C; h++){
-                double pr = std::exp(lp[h] - logZ);
+                double pr = w[h] * inv_z;
                 e1 += pr * dlp[h];
                 e2 += pr * dlp[h] * dlp[h];
             }
@@ -300,7 +303,7 @@ double edge_full_eval(const EdgeModel& M, const arma::mat& mu, const arma::mat& 
     }
     double value = 0.0;
     arma::mat Ex(M.N, M.P, arma::fill::zeros);
-    std::vector<double> lp(M.H + 1);
+    std::vector<double> lp(M.H + 1), w(M.H + 1);
     for(arma::uword p = 0; p < M.P; p++){
         arma::uword C = M.ncat(p);
         for(arma::uword n = 0; n < M.N; n++){
@@ -312,15 +315,18 @@ double edge_full_eval(const EdgeModel& M, const arma::mat& mu, const arma::mat& 
                     mx = lp[h];
                 }
             }
+            // the category probabilities are w[h] / z, so each exponential is computed once
             double z = 0.0;
             for(arma::uword h = 0; h < C; h++){
-                z += std::exp(lp[h] - mx);
+                w[h] = std::exp(lp[h] - mx);
+                z += w[h];
             }
             double logZ = mx + std::log(z);
+            double inv_z = 1.0 / z;
             arma::uword x = static_cast<arma::uword>(M.X(n, p));
             value += M.f(n) * (lp[x] - logZ);
             for(arma::uword h = 1; h < C; h++){
-                double pr = std::exp(lp[h] - logZ);
+                double pr = w[h] * inv_z;
                 grad(M.thr_start(p) + h - 1) += M.f(n) * (static_cast<double>(x == h) - pr);
                 Ex(n, p) += static_cast<double>(h) * pr;
             }
