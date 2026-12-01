@@ -68,7 +68,7 @@ double fishermala_dmh_log_acceptance_ratio(const arma::vec& current_pars,
 // @param L number of samples from the state space to approximate gradient and normalizing constant (default is 25,000)
 // @param inner_sampler_n_iter number of inner Gibbs sampler iterations (default is 5)
 // @param adaptive_stage_n_iter number of iterations for the initial adaptive stage (simple MALA)
-// @param sigma2 initial value for the step size (this is adaptive and a good starting value is needed (defailt is 1.0), however, it is allowed to vary over iterations) --> for OMRF is set to 0.01 (still needed?)
+// @param sigma2 initial value for the step size (default 1.0, adapted during the adaptive stage and burn-in, then fixed) --> for OMRF is set to 0.01 (still needed?)
 // @param thresholds_alpha hyperparameter for the beta prior on the thresholds (default is 0.5)
 // @param thresholds_beta hyperparameter for the beta prior on the thresholds (default is 0.5)
 // @param interactions_location location parameter for the cauchy prior on the interactions (default is 0.0)
@@ -178,12 +178,13 @@ Rcpp::List cpp_dmh_sampler(const arma::mat &data,
                                                             R_n, obs_stats, approximate_proposed.logZ_ratio, sigma2_R, n_thresholds, n_pars,
                                                             thresholds_alpha, thresholds_beta, interactions_location, interactions_scale);
 
-        // (4)  Adaptive step for R_n (FisherMALA)
-        fishermala_update_preconditioner(R_n, log_a, approximate_current.gradient, approximate_proposed.gradient, I_d, lambda, s, adaptive_stage_n_iter);
-
-        // (5) Adapt and normalize step size sigma2 and sigma2_R (FisherMALA)
-        fishermala_update_step_size(sigma2, sigma2_R, R_n, n_pars,log_a, target_ar, learning_rate);
-        // save adaptive sigma2 parameter
+        // (4)-(5) Adapt R_n and the step size sigma2 (FisherMALA) during the adaptive stage and burn-in only. Both are
+        // frozen for the kept iterations, so these use a fixed Markov kernel that leaves the target invariant
+        if(s < past_burnin){
+            fishermala_update_preconditioner(R_n, log_a, approximate_current.gradient, approximate_proposed.gradient, I_d, lambda, s, adaptive_stage_n_iter);
+            fishermala_update_step_size(sigma2, sigma2_R, R_n, n_pars,log_a, target_ar, learning_rate);
+        }
+        // save the step size sigma2 (constant after burn-in)
         sigma2_vec(s) = sigma2;   
 
         // (6) MH step: accept or reject the proposed parameters
