@@ -34,14 +34,14 @@
 #' @param Q number of random structures to generate (default is 10)
 #' @param Q_nsim number of simulation per random structure to generate (default is 10)
 #' @param nthreads number of threads to use for parallelization, default is 100
-#' @param method one of the following methods: "reference" (exact likelihood for P <= 10 or DMH for P > 10), "PPH" (pseudo posterior including all Post Hoc methods, RM, GHW, and MCH; one run, four methods), "DMH" (double Metropolis-Hastings), "CoRe" (Godambe-Huber-White correction), "CoRe-RM" (Robbins-Monro correction), "CoRe-MCH" (Monte Carlo Hessian correction), "AdaCoRe" (adaptive covariance structure correction)
+#' @param method one of the following methods: "reference" (exact likelihood for P <= 10 or DMH for P > 10), "PPH" (pseudo posterior including all Post Hoc methods, RM, GHW, and MCH; one run, four methods), "DMH" (double Metropolis-Hastings), "CoRe" (Godambe-Huber-White correction), "CoRe-RM" (Robbins-Monro correction), "CoRe-MCH" (Monte Carlo Hessian correction)
 #' @param folder the folder where the results will be saved
 #' @return  depending on "method", a summary list of results or list of draws, or helpers is saved
 #' @export
-simulation <- function(data, condition, master_seed, folder = "pl_project/", Q = 10, Q_nsim = 10, nthreads = 100L, method = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH","AdaCoRe")){
+simulation <- function(data, condition, master_seed, folder = "pl_project/", Q = 10, Q_nsim = 10, nthreads = 100L, method = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH")){
 
     # ---- Process method ----
-    method  <- match.arg(arg = method, choices = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH","AdaCoRe"), several.ok = FALSE)
+    method  <- match.arg(arg = method, choices = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH"), several.ok = FALSE)
 
     # ---- Generate master seed if not provided ----
     if (is.null(master_seed)) {
@@ -753,61 +753,6 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
 
         # --- Metrics for CoRe-MCH draws done ---
         cat(paste(Sys.time()," - CoRe-MCH draws done. \n",sep=""))
-    }
-
-    # --- AdaCoRe ----
-    if(method == "AdaCoRe"){
-
-        # --- AdaCoRe ---
-        summary_ls <- foreach(z = seq_along(samples_ls), .packages = "dmrfit") %dopar% {
- 
-            # --- Unpack objects from replicate z ---
-            sample_z <- samples_ls[[z]] # select replicate z
-            data_z <- sample_z$sample # select the data for replicate z (including P*(P-1)/2 crossproducts columns)
-            pars_z <- sample_z$pmles # pmles
-            ref_str_z <- sample_z$ref_str # reference structure index
-            n_categories_z <- truth_info[[ref_str_z]]$n_categories
-            n_thresholds_z <- truth_info[[ref_str_z]]$n_thresholds
-            n_pars_z <- truth_info[[ref_str_z]]$n_pars
-            structure_z <- truth_info[[ref_str_z]]$structure[-c(1:n_thresholds_z)] # only the 0/1 mask of the interaction parameters
-            save_sigma2_z <- sample_z$save_sigma2
-
-            # --- Compute AdaCoRe draws ---
-            draws_adacore <- dmrfit:::cpp_adacore_sampler(data = data_z, # columns: the P variables and the P*(P-1)/2 crossproducts 
-                                                            pars = pars_z, 
-                                                            n_categories = n_categories_z,
-                                                            pmles = pars_z, 
-                                                            nsim = nsim, 
-                                                            burnin = burnin, 
-                                                            adaptive_stage_n_iter = adaptive_stage_n_iter, 
-                                                            sigma2 = sigma2,
-                                                            thresholds_alpha = thresholds_alpha, 
-                                                            thresholds_beta = thresholds_beta, 
-                                                            interactions_location = interactions_location, 
-                                                            interactions_scale = interactions_scale,
-                                                            verbose = verbose,
-                                                            progress = progress)
-
-            # --- Load reference draws for replicate z ---
-            ref_z <- readRDS(paste0(folder, "reference/condition_", index_sim, "/reference_draws_sample_", z, ".rds")) # load reference draws for replicate z
-
-            # --- Compute metrics ---
-            metrics <- .compute_metrics(x = draws_adacore, 
-                                        reference = ref_z, 
-                                        method = "AdaCoRe", 
-                                        n_pars = n_pars_z, 
-                                        n_thresholds = n_thresholds_z, 
-                                        structure = structure_z, 
-                                        P = P, 
-                                        interactions_location = interactions_location, 
-                                        interactions_scale = interactions_scale,
-                                        n_categories = n_categories_z,
-                                        pair_seed = .pair_seed(index_sim, z))           
-
-            return(metrics)
-        }
-        # --- Metrics for AdaCoRe draws done ---
-        cat(paste(Sys.time()," - AdaCoRe draws done. \n",sep=""))
     }
 
     # DMH only for P < 10

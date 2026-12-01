@@ -420,11 +420,10 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
     # 1. posterior quantities (mean, median, sd, map)
     # 2. acceptance rate (if applicable)
     # 3. time (seconds elapsed)
-    # 4. counter update (if AdaCoRe)
-    # 5. ESS
-    # 6. Savage-Dickey density ratio
-    # 7. metric: marginal and bivariate overlapping index
-    # 8. Return as a list of results for replicate z, to be combined later acrtoss replicates (z = 1:Q)
+    # 4. ESS
+    # 5. Savage-Dickey density ratio
+    # 6. metric: marginal and bivariate overlapping index
+    # 7. Return as a list of results for replicate z, to be combined later acrtoss replicates (z = 1:Q)
 
     # --- Posterior quantities (mean, median, sd, map) ---
     post <- matrix(0.0, nrow = n_pars, ncol = 4)
@@ -446,13 +445,6 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
     
     # --- Time (seconds elapsed) ---
     time <- x$seconds_elapsed
-
-    # --- Counter update (only for AdaCoRe) ---
-    counter_update <- if(method == "AdaCoRe") {
-        x$counter_update
-    } else {
-        NA_integer_
-    }
 
     # --- ESS (Effective Sample Size, using coda::effectiveSize) ---
     ESS <- rep(0.0,n_pars)
@@ -519,7 +511,6 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
         post = post,
         acceptance = acceptance,
         time = time,
-        counter_update = counter_update,
         ESS = ESS,
         log_sd_density_ratio = log_sd_density_ratio,
         metric_marginal = metric_marginal,
@@ -534,10 +525,9 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
     # 1. posterior quantities (mean, median, sd, map)
     # 2. acceptance rate (if applicable)
     # 3. time (seconds elapsed)
-    # 4. counter update (if AdaCoRe)
-    # 5. ESS
-    # 6. Savage-Dickey density ratio
-    # 7. metric: marginal and bivariate overlapping index
+    # 4. ESS
+    # 5. Savage-Dickey density ratio
+    # 6. metric: marginal and bivariate overlapping index
     # Return as a list of results for replicate z, to be combined later across replicates (z = 1:Q)
 
     metrics <- NULL
