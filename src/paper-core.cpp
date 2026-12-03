@@ -226,16 +226,17 @@ Rcpp::List cpp_core_sampler(const arma::mat &data,
 
 
 // CoRe posterior sampler with Gaussian random walk Metropolis-Hastings proposal (fixed scale during the reported run)
+// Same target as cpp_core_sampler: pseudo-likelihood at eta(beta) = pmles + A^{-1} (beta - pmles) times the prior on beta
 // Proposal on the CoRe scale: beta_proposed = beta_current + sqrt(sigma2) * new_scale * z, z ~ N(0, I), 
-// i.e. N(0, sigma2 * Sigma) with Sigma = new_scale * new_scale.t() the covariance of the CoRe target at the pmles (A * H^{-1} * A.t(), A = new_scale * current_scale)
+// i.e. N(0, sigma2 * Sigma) with Sigma = new_scale * new_scale.t() the covariance of the CoRe likelihood at the anchor (A * (L L')^{-1} * A.t(), A = new_scale * current_scale)
 // If tune_sigma2 = true, sigma2 is tuned during burnin only (Robbins-Monro on log(sigma2), target acceptance 0.234) and then frozen, 
 // so no adaptation happens during the reported chain.
 // @param data matrix of size [N x P] with the observed data
 // @param pars vector of size [n_pars] with the initial values of the parameters, in order [thresholds,interactions]
 // @param n_categories vector of size [P] with the number of categories for each node
-// @param pmles Pseudo-maximum likelihood estimates (pmles) 
-// @param current_scale cholesky of variance and covariance matrix of pseudo-likelihood calculate ad the 'pmles' 
-// @param new_scale transposed cholesky of inverse variance and covariance matrix - MC-hessian, Godambe-Huber-White or Robbins-Monro's
+// @param pmles anchor eta* of the map, as in cpp_core_sampler
+// @param current_scale upper Cholesky factor L' of the negative Hessian L L' of the log pseudo-likelihood at the anchor (no prior)
+// @param new_scale lower Cholesky factor Gamma of the target covariance Sigma = Gamma Gamma' (likelihood only)
 // @param nsim number of iterations after burnin
 // @param burnin number of burnin iterations
 // @param sigma2 scale of the random walk proposal; if sigma2 <= 0 (default) the Roberts-Rosenthal rule sigma2 = 2.38^2 / n_pars is used
@@ -313,10 +314,10 @@ Rcpp::List cpp_rmmh_core_sampler(const arma::mat &data,
     arma::uvec category_offsets;
     category_offset_map(category_offsets, n_categories, P);
 
-    // --- Log pseudo-posterior (up to a constant) at current parameters (original space; Jacobian of the CoRe map is constant) ---
+    // --- Log target (up to a constant) at current parameters: pseudo-likelihood in eta, prior at beta (the Jacobian of the CoRe map is constant) ---
     double log_post_current = arma::dot(eta_current, obs_stats) 
                             - compute_pseudo_logZ(unique_data, frequency, eta_current, n_categories, lower_indices, category_offsets, P, N_unique, n_pars, n_thresholds)
-                            + compute_log_prior(eta_current, n_thresholds, n_pars, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale);
+                            + compute_log_prior(beta_current, n_thresholds, n_pars, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale);
 
     // --- Start timer for the chain ---
     arma::wall_clock timer_chain;
@@ -342,10 +343,10 @@ Rcpp::List cpp_rmmh_core_sampler(const arma::mat &data,
         arma::vec beta_proposed = beta_current + sd_rw * (new_scale * z); // CoRe space
         arma::vec eta_proposed = (Ainv * (beta_proposed - pmles)) + pmles; // Original space
 
-        // (2) Log pseudo-posterior at proposed parameters
+        // (2) Log target at proposed parameters
         double log_post_proposed = arma::dot(eta_proposed, obs_stats) 
                                 - compute_pseudo_logZ(unique_data, frequency, eta_proposed, n_categories, lower_indices, category_offsets, P, N_unique, n_pars, n_thresholds)
-                                + compute_log_prior(eta_proposed, n_thresholds, n_pars, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale);
+                                + compute_log_prior(beta_proposed, n_thresholds, n_pars, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale);
 
         // (3) Compute acceptance ratio (symmetric proposal)
         double log_a = log_post_proposed - log_post_current;
