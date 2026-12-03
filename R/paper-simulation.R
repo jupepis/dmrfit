@@ -37,9 +37,11 @@
 #' @param nthreads number of threads to use for parallelization, default is 100
 #' @param method one of the following methods: "reference" (exact likelihood for P <= 10 or DMH for P > 10), "PPH" (pseudo posterior including all Post Hoc methods, RM, GHW, and MCH; one run, four methods), "DMH" (double Metropolis-Hastings), "CoRe" (Godambe-Huber-White correction), "CoRe-RM" (Robbins-Monro correction), "CoRe-MCH" (Monte Carlo Hessian correction)
 #' @param folder the folder where the results will be saved
+#' @param reuse_data only for method "reference": if TRUE, the truths and datasets stored in folder/simulate_data are
+#' loaded and only the reference posteriors are sampled again; the stored files are not rewritten
 #' @return  depending on "method", a summary list of results or list of draws, or helpers is saved
 #' @export
-simulation <- function(data, condition, master_seed, folder = "pl_project/", Q = 10, Q_nsim = 10, nthreads = 100L, method = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH")){
+simulation <- function(data, condition, master_seed, folder = "pl_project/", Q = 10, Q_nsim = 10, nthreads = 100L, method = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH"), reuse_data = FALSE){
 
     # ---- Process method ----
     method  <- match.arg(arg = method, choices = c("reference","PPH","DMH","CoRe","CoRe-RM","CoRe-MCH"), several.ok = FALSE)
@@ -105,132 +107,148 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
     # ---- Phase: <simulate + reference draws> ---- note: saving .rds objects of reference draws and simulated datasets only if method is "reference"
     if(method == "reference"){
   
-        # ---- Step 1: Q truths from the FULL dataset ----
-        truth_info <- vector("list", Q)
-        for (i in seq_len(Q)) {
-            fit <- NULL
-            while (is.null(fit)) {
-                select_items    <- sort(sample(seq_len(ncol(data)), size = P, replace = FALSE)) # randomly select P variables (without replacement)
-                ncat_i          <- n_categories[select_items]              
-                n_thr_i         <- sum(ncat_i - 1L)
-                n_int_i         <- P * (P - 1) / 2
-                n_pars_i        <- n_thr_i + n_int_i
-                str_i           <- .initialize_structure(structure = S, p = P, n_categories = ncat_i)
-                X_i <- NULL
-                if(!.equal_categories_check && P <= 10){ # if equal categories case is not satisfied and only for P<=10 where exact likelihood is feasible [[CHECK IF on .equal_categories_check, is it right?]]
-                    permutations_i <- expand.grid(sapply(1:P, function(x) list(0:(ncat_i[x]-1)))) 
-                    permutations_i <- as.matrix(permutations_i) 
-                    X_i <- dmrfit:::cpp_build_permutations_stats(permutations = permutations_i, n_pars = n_pars_i, n_thresholds = n_thr_i, n_categories = ncat_i)
+        if(reuse_data){ # stored truths and datasets: only the reference posteriors are sampled again
+            samples_ls <- readRDS(paste0(folder, "simulate_data/simulate_data_condition_", index_sim, ".rds"))
+            truth_info <- readRDS(paste0(folder, "simulate_data/info_data_condition_", index_sim, ".rds"))
+            n_datasets <- length(samples_ls)
+            if(!.equal_categories_check && P <= 10){ # the response patterns of each truth are not stored
+                for(i in seq_len(truth_info$design$Q)){
+                    permutations_i <- as.matrix(expand.grid(lapply(truth_info[[i]]$n_categories, function(k) 0:(k - 1))))
+                    truth_info[[i]]$X <- dmrfit:::cpp_build_permutations_stats(permutations = permutations_i, n_pars = truth_info[[i]]$n_pars, n_thresholds = truth_info[[i]]$n_thresholds, n_categories = truth_info[[i]]$n_categories)
                 }
-
-                data_est <- data[, select_items, drop = FALSE]     # Select all rows, samples columns (P variables)
-                Sxx <- t(apply(data_est, 1, function(x){ M <- x %*% t(x); M[lower.tri(M)] }))
-                data_est <- cbind(data_est, 2.0 * Sxx) # multiply by 2 (sufficient statistics for pseudo-likelihood function)
-
-                fit <- suppressWarnings(tryCatch(cpp_optimize_with_structure(data = data_est, 
-                                                                            parinit = rep(0.0, n_pars_i), 
-                                                                            structure = str_i, 
-                                                                            n_categories = ncat_i, 
-                                                                            P = P, 
-                                                                            f_term = sqrt(.Machine$double.eps), 
-                                                                            m_term = sqrt(.Machine$double.eps), 
-                                                                            n_iter_max = 100, 
-                                                                            rinit = 1.0, 
-                                                                            rmax = 10.0, 
-                                                                            with_prior = TRUE, 
-                                                                            epsilon = 1e-06, 
-                                                                            ncores = 1L, 
-                                                                            thresholds_alpha = thresholds_alpha, 
-                                                                            thresholds_beta = thresholds_beta, 
-                                                                            interactions_location = interactions_location, 
-                                                                            interactions_scale = interactions_scale),
-                                                                            error = function(e) NULL)) # [[ CHECK / CHANGE FUNCTION ]]
             }
-            true_pars <- fit$argument
-            truth_info[[i]] <- list(index_sim = index_sim, true_pars = true_pars, select_items = select_items,
-                                n_categories = ncat_i, n_thresholds = n_thr_i, n_pars = n_pars_i,
-                                structure = str_i,
-                                density = sum(abs(true_pars[-(seq_len(n_thr_i))]) > 0) / n_int_i, X = X_i)
-        }
+            # info_data keeps the seed that generated the data, so the seed of this run is saved with its reference draws
+            .save_and_move_object(obj = master_seed, folder = folder, subfolder = paste0(method, "/condition_", index_sim), results_name = "master_seed.rds")
+            cat(paste(Sys.time()," - stored data loaded, master seed ", master_seed, ". \n",sep=""))
+        } else {
 
-        # ---- Step 2: Q_nsim datasets per each generated structure, each with N observations ----
-        ref_str    <- rep(seq_len(Q), each = Q_nsim) # create a reference vector to identify which random structure each dataset corresponds to
-        n_datasets <- Q * Q_nsim # total number of datasets to simulate
-        which_dataset_sigma2 <- sample.int(n = n_datasets, size = 5)
-        samples_ls <- foreach(q = seq_len(n_datasets), .packages = "dmrfit") %dopar% {
-            tr <- truth_info[[ref_str[q]]]
-            max_regen <- 20L
-            max_solve <- 20L
-            regen  <- 0L
-            pmles  <- list(argument = NULL)
-            X_suff <- NULL
+            # ---- Step 1: Q truths from the FULL dataset ----
+            truth_info <- vector("list", Q)
+            for (i in seq_len(Q)) {
+                fit <- NULL
+                while (is.null(fit)) {
+                    select_items    <- sort(sample(seq_len(ncol(data)), size = P, replace = FALSE)) # randomly select P variables (without replacement)
+                    ncat_i          <- n_categories[select_items]              
+                    n_thr_i         <- sum(ncat_i - 1L)
+                    n_int_i         <- P * (P - 1) / 2
+                    n_pars_i        <- n_thr_i + n_int_i
+                    str_i           <- .initialize_structure(structure = S, p = P, n_categories = ncat_i)
+                    X_i <- NULL
+                    if(!.equal_categories_check && P <= 10){ # if equal categories case is not satisfied and only for P<=10 where exact likelihood is feasible [[CHECK IF on .equal_categories_check, is it right?]]
+                        permutations_i <- expand.grid(sapply(1:P, function(x) list(0:(ncat_i[x]-1)))) 
+                        permutations_i <- as.matrix(permutations_i) 
+                        X_i <- dmrfit:::cpp_build_permutations_stats(permutations = permutations_i, n_pars = n_pars_i, n_thresholds = n_thr_i, n_categories = ncat_i)
+                    }
 
-            repeat {
-                X   <- .simulate_sample(X = NULL, pars = tr$true_pars, N = N, P = P,
-                                        n_categories = tr$n_categories,
-                                        iter = new_data_sample_inner_gibbs_iter)
-                chk <- .validate_generated(X, tr)
+                    data_est <- data[, select_items, drop = FALSE]     # Select all rows, samples columns (P variables)
+                    Sxx <- t(apply(data_est, 1, function(x){ M <- x %*% t(x); M[lower.tri(M)] }))
+                    data_est <- cbind(data_est, 2.0 * Sxx) # multiply by 2 (sufficient statistics for pseudo-likelihood function)
 
-                if (chk$collapsed && regen < max_regen) {   # data is degenerate --> regenerate
+                    fit <- suppressWarnings(tryCatch(cpp_optimize_with_structure(data = data_est, 
+                                                                                parinit = rep(0.0, n_pars_i), 
+                                                                                structure = str_i, 
+                                                                                n_categories = ncat_i, 
+                                                                                P = P, 
+                                                                                f_term = sqrt(.Machine$double.eps), 
+                                                                                m_term = sqrt(.Machine$double.eps), 
+                                                                                n_iter_max = 100, 
+                                                                                rinit = 1.0, 
+                                                                                rmax = 10.0, 
+                                                                                with_prior = TRUE, 
+                                                                                epsilon = 1e-06, 
+                                                                                ncores = 1L, 
+                                                                                thresholds_alpha = thresholds_alpha, 
+                                                                                thresholds_beta = thresholds_beta, 
+                                                                                interactions_location = interactions_location, 
+                                                                                interactions_scale = interactions_scale),
+                                                                                error = function(e) NULL)) # [[ CHECK / CHANGE FUNCTION ]]
+                }
+                true_pars <- fit$argument
+                truth_info[[i]] <- list(index_sim = index_sim, true_pars = true_pars, select_items = select_items,
+                                    n_categories = ncat_i, n_thresholds = n_thr_i, n_pars = n_pars_i,
+                                    structure = str_i,
+                                    density = sum(abs(true_pars[-(seq_len(n_thr_i))]) > 0) / n_int_i, X = X_i)
+            }
+
+            # ---- Step 2: Q_nsim datasets per each generated structure, each with N observations ----
+            ref_str    <- rep(seq_len(Q), each = Q_nsim) # create a reference vector to identify which random structure each dataset corresponds to
+            n_datasets <- Q * Q_nsim # total number of datasets to simulate
+            which_dataset_sigma2 <- sample.int(n = n_datasets, size = 5)
+            samples_ls <- foreach(q = seq_len(n_datasets), .packages = "dmrfit") %dopar% {
+                tr <- truth_info[[ref_str[q]]]
+                max_regen <- 20L
+                max_solve <- 20L
+                regen  <- 0L
+                pmles  <- list(argument = NULL)
+                X_suff <- NULL
+
+                repeat {
+                    X   <- .simulate_sample(X = NULL, pars = tr$true_pars, N = N, P = P,
+                                            n_categories = tr$n_categories,
+                                            iter = new_data_sample_inner_gibbs_iter)
+                    chk <- .validate_generated(X, tr)
+
+                    if (chk$collapsed && regen < max_regen) {   # data is degenerate --> regenerate
+                        regen <- regen + 1L
+                        next
+                    }
+
+                    X_suff <- .process_data(data = X, suff_stats = TRUE)$data
+                    for (s in seq_len(max_solve)) {             # data is valid --> retry solver
+                        init  <- if (s == 1) rep(0.0, tr$n_pars) else stats::rnorm(tr$n_pars, 0, 0.1 * s)
+                        pmles <- suppressWarnings(tryCatch(cpp_optimize(
+                                    data                  = X_suff,
+                                    parinit               = init,
+                                    n_categories          = tr$n_categories,
+                                    P                     = P,
+                                    f_term                = sqrt(.Machine$double.eps),
+                                    m_term                = sqrt(.Machine$double.eps),
+                                    n_iter_max            = 100,
+                                    rinit                 = 1.0,
+                                    rmax                  = 10.0,
+                                    with_prior            = TRUE,
+                                    epsilon               = 1e-06,
+                                    ncores                = 1L,
+                                    thresholds_alpha      = thresholds_alpha,
+                                    thresholds_beta       = thresholds_beta,
+                                    interactions_location = interactions_location,
+                                    interactions_scale    = interactions_scale),
+                                error = function(e) list(argument = NULL))) # [[ CHECK / CHANGE FUNCTION ]]
+                        if (!is.null(pmles$argument)) break
+                    }
+                    if (!is.null(pmles$argument) || regen >= max_regen) break
                     regen <- regen + 1L
-                    next
                 }
 
-                X_suff <- .process_data(data = X, suff_stats = TRUE)$data
-                for (s in seq_len(max_solve)) {             # data is valid --> retry solver
-                    init  <- if (s == 1) rep(0.0, tr$n_pars) else stats::rnorm(tr$n_pars, 0, 0.1 * s)
-                    pmles <- suppressWarnings(tryCatch(cpp_optimize(
-                                data                  = X_suff,
-                                parinit               = init,
-                                n_categories          = tr$n_categories,
-                                P                     = P,
-                                f_term                = sqrt(.Machine$double.eps),
-                                m_term                = sqrt(.Machine$double.eps),
-                                n_iter_max            = 100,
-                                rinit                 = 1.0,
-                                rmax                  = 10.0,
-                                with_prior            = TRUE,
-                                epsilon               = 1e-06,
-                                ncores                = 1L,
-                                thresholds_alpha      = thresholds_alpha,
-                                thresholds_beta       = thresholds_beta,
-                                interactions_location = interactions_location,
-                                interactions_scale    = interactions_scale),
-                            error = function(e) list(argument = NULL))) # [[ CHECK / CHANGE FUNCTION ]]
-                    if (!is.null(pmles$argument)) break
-                }
-                if (!is.null(pmles$argument) || regen >= max_regen) break
-                regen <- regen + 1L
+                solved <- !is.null(pmles$argument)
+                capped <- regen >= max_regen
+                forced <- capped && !solved
+
+                list(sample     = X_suff,
+                    pmles      = pmles$argument,      # may be NULL when forced == TRUE
+                    n_regen    = regen,
+                    collapsed  = chk$collapsed,
+                    coverage   = chk$min_coverage,
+                    solved     = solved,              # TRUE = normal converged pmle
+                    forced     = forced,              # TRUE = hit cap without a usable pmle
+                    ref_str     = ref_str[q],
+                    save_sigma2 = q %in% which_dataset_sigma2,
+                    cap_reason = if (!capped) NA_character_
+                                else if (chk$collapsed) "collapsed" else "solver")
             }
+            cat(paste(Sys.time()," - data simulation done. \n",sep=""))
 
-            solved <- !is.null(pmles$argument)
-            capped <- regen >= max_regen
-            forced <- capped && !solved
+            # ---- Save .rds objects of simulated datasets and truth_info ----
 
-            list(sample     = X_suff,
-                pmles      = pmles$argument,      # may be NULL when forced == TRUE
-                n_regen    = regen,
-                collapsed  = chk$collapsed,
-                coverage   = chk$min_coverage,
-                solved     = solved,              # TRUE = normal converged pmle
-                forced     = forced,              # TRUE = hit cap without a usable pmle
-                ref_str     = ref_str[q],
-                save_sigma2 = q %in% which_dataset_sigma2,
-                cap_reason = if (!capped) NA_character_
-                            else if (chk$collapsed) "collapsed" else "solver")
+            # ... sample_ls 
+            .save_and_move_object(obj = samples_ls, folder = folder, subfolder = "simulate_data", results_name = paste0("simulate_data_condition_", index_sim, ".rds"))
+
+            # ... info data condition (true parameters, structure and other info)
+            light_truth_info <- lapply(truth_info, function(x) {x$X <- NULL; return(x)}) # remove the X matrix from truth_info to save space
+            light_truth_info$design <- list(design_condition = design_condition, n_categories = n_categories, n_thresholds = n_thresholds, Q = Q, Q_nsim = Q_nsim, nthreads = nthreads, index_sim = index_sim, master_seed = master_seed) # attach info on design to the light_truth_info object
+            .save_and_move_object(obj = light_truth_info, folder = folder, subfolder = "simulate_data", results_name = paste0("info_data_condition_", index_sim, ".rds"))
         }
-        cat(paste(Sys.time()," - data simulation done. \n",sep=""))
 
-        # ---- Save .rds objects of simulated datasets and truth_info ----
-
-        # ... sample_ls 
-        .save_and_move_object(obj = samples_ls, folder = folder, subfolder = "simulate_data", results_name = paste0("simulate_data_condition_", index_sim, ".rds"))
-
-        # ... info data condition (true parameters, structure and other info)
-        light_truth_info <- lapply(truth_info, function(x) {x$X <- NULL; return(x)}) # remove the X matrix from truth_info to save space
-        light_truth_info$design <- list(design_condition = design_condition, n_categories = n_categories, n_thresholds = n_thresholds, Q = Q, Q_nsim = Q_nsim, nthreads = nthreads, index_sim = index_sim, master_seed = master_seed) # attach info on design to the light_truth_info object
-        .save_and_move_object(obj = light_truth_info, folder = folder, subfolder = "simulate_data", results_name = paste0("info_data_condition_", index_sim, ".rds"))
- 
         # ---- Step 3: <reference draws> ---- note: exact posterior (for P <= 10) or DMH (for P > 10)
         if(P <= 10){ # use exact sampler for P <= 10           
             X <- NULL

@@ -12,7 +12,8 @@ simulation(
   Q = 10,
   Q_nsim = 10,
   nthreads = 100L,
-  method = c("reference", "PPH", "DMH", "CoRe", "CoRe-RM", "CoRe-MCH")
+  method = c("reference", "PPH", "DMH", "CoRe", "CoRe-RM", "CoRe-MCH"),
+  reuse_data = FALSE
 )
 }
 \arguments{
@@ -31,6 +32,9 @@ simulation(
 \item{nthreads}{number of threads to use for parallelization, default is 100}
 
 \item{method}{one of the following methods: "reference" (exact likelihood for P <= 10 or DMH for P > 10), "PPH" (pseudo posterior including all Post Hoc methods, RM, GHW, and MCH; one run, four methods), "DMH" (double Metropolis-Hastings), "CoRe" (Godambe-Huber-White correction), "CoRe-RM" (Robbins-Monro correction), "CoRe-MCH" (Monte Carlo Hessian correction)}
+
+\item{reuse_data}{only for method "reference": if TRUE, the truths and datasets stored in folder/simulate_data are
+loaded and only the reference posteriors are sampled again; the stored files are not rewritten}
 }
 \value{
 depending on "method", a summary list of results or list of draws, or helpers is saved

@@ -28,7 +28,8 @@ if no valid pair exists for that category
 \description{
 Randomly selects one representative parameter pair from each
 of three categories (interaction-interaction, threshold-interaction,
-threshold-threshold) for bivariate overlap computation. For
+threshold-threshold) for bivariate overlap computation. The two thresholds
+belong to the same variable (no such pair if all variables are binary). For
 interaction-interaction and threshold-interaction, restricts selection to
 pairs sharing a variable (the pairs most likely to show real posterior
 correlation, and most directly testing CoRe's covariance correction) and
