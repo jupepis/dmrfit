@@ -57,12 +57,12 @@ cpp_gibbs_sampler_omrf <- function(mu, sigma, n_categories, N, P, iter, X_start,
     .Call(`_dmrfit_cpp_gibbs_sampler_omrf`, mu, sigma, n_categories, N, P, iter, X_start, save_iter)
 }
 
-cpp_compute_mc_hessian <- function(data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale) {
-    .Call(`_dmrfit_cpp_compute_mc_hessian`, data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale)
+cpp_compute_mc_hessian <- function(data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, with_prior = TRUE) {
+    .Call(`_dmrfit_cpp_compute_mc_hessian`, data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, with_prior)
 }
 
-cpp_compute_robbins_monro <- function(data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter) {
-    .Call(`_dmrfit_cpp_compute_robbins_monro`, data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter)
+cpp_compute_robbins_monro <- function(data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter, with_prior = TRUE) {
+    .Call(`_dmrfit_cpp_compute_robbins_monro`, data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter, with_prior)
 }
 
 cpp_build_permutations_stats <- function(permutations, n_pars, n_thresholds, n_categories) {

@@ -557,7 +557,8 @@ ApproximateGradient compute_approximate_gradient(
                                     double thresholds_alpha, 
                                     double thresholds_beta, 
                                     double interactions_location, 
-                                    double interactions_scale)
+                                    double interactions_scale,
+                                    bool include_prior)
 {
 
     ApproximateGradient out;
@@ -574,8 +575,10 @@ ApproximateGradient compute_approximate_gradient(
 
     // --- Compute log-prior at current parameters ---
     arma::vec log_prior(n_pars,arma::fill::zeros);
-    log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
-    log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    if(include_prior){
+        log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
+        log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    }
 
     // --- Compute the approximate gradient (expectation using Monte Carlo on only one sample) ---
     for(arma::uword l = 0; l < L ; l++){
@@ -633,7 +636,8 @@ arma::mat cpp_compute_mc_hessian(const arma::mat &data,
                             double thresholds_alpha, 
                             double thresholds_beta, 
                             double interactions_location, 
-                            double interactions_scale)
+                            double interactions_scale,
+                            bool with_prior = true) // false: Hessian of the log-likelihood only
 {
 
     arma::uword n_thresholds = arma::accu(n_categories-1);
@@ -725,10 +729,12 @@ arma::mat cpp_compute_mc_hessian(const arma::mat &data,
     hessian = arma::symmatl(hessian); // make hessian symmetric from its lower triangular
 
     // adding priors to hessian
-    arma::vec hessian_prior = arma::join_cols(log_beta_prime_second_derivative(pars(arma::span(0,n_thresholds-1)), thresholds_alpha, thresholds_beta),
-                                            log_dcauchy_second_derivative(pars(arma::span(n_thresholds,n_pars-1)), interactions_location, interactions_scale));
-    arma::mat diag_prior = arma::diagmat(hessian_prior);
-    hessian += diag_prior;
+    if(with_prior){
+        arma::vec hessian_prior = arma::join_cols(log_beta_prime_second_derivative(pars(arma::span(0,n_thresholds-1)), thresholds_alpha, thresholds_beta),
+                                                log_dcauchy_second_derivative(pars(arma::span(n_thresholds,n_pars-1)), interactions_location, interactions_scale));
+        arma::mat diag_prior = arma::diagmat(hessian_prior);
+        hessian += diag_prior;
+    }
     
    return hessian;
 }
@@ -740,7 +746,8 @@ arma::mat cpp_compute_mc_hessian(const arma::mat &data,
 // at pars_init (Monte Carlo, as cpp_compute_mc_hessian). With this gain the step is stable from the first iteration for
 // any N and P (effective gain ~1 in every direction); a scalar gain per parameter block is not, because the curvature
 // N * Cov(stats) grows with N and P. M is computed once, before the first iteration, and kept fixed. Runs a fixed
-// number of iterations; the Hessian returned is evaluated at the final estimate.
+// number of iterations; the Hessian returned is evaluated at the final estimate. With with_prior = false the prior is
+// left out of g_i, M and the returned Hessian, so the iterations approximate the maximizer of the log-likelihood.
 // [[Rcpp::export]]
 Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
                                     const arma::vec &pars_init,
@@ -751,7 +758,8 @@ Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
                                     double interactions_scale,
                                     arma::uword L, // number of simulated observations per iteration (gradient and Hessian by Monte Carlo)
                                     arma::uword sampler_n_iter, // Gibbs sweeps per simulated observation (each started at a random observed row)
-                                    arma::uword rm_max_iter) { // number of iterations
+                                    arma::uword rm_max_iter, // number of iterations
+                                    bool with_prior = true) {
 
     arma::uword n_thresholds = arma::accu(n_categories-1);
     arma::uword H = arma::max(n_categories-1);
@@ -777,7 +785,7 @@ Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
 
     // --- Gain matrix: inverse negative Hessian of the full log-posterior at the starting values ---
     arma::mat hessian_init = cpp_compute_mc_hessian(data, pars_init, n_categories, L, sampler_n_iter, thresholds_alpha, 
-                                                    thresholds_beta, interactions_location, interactions_scale);
+                                                    thresholds_beta, interactions_location, interactions_scale, with_prior);
     arma::mat gain_matrix = arma::inv_sympd(-0.5 * (hessian_init + hessian_init.t()));
 
     arma::vec pars = pars_init;
@@ -789,7 +797,7 @@ Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
         ApproximateGradient approximate_gradient = compute_approximate_gradient(obs_stats, data, pars, pars, n_categories,
                                                                             which_stats, lower_indices, category_stats, L, P, N, H, n_pars,
                                                                             n_thresholds, sampler_n_iter, thresholds_alpha, thresholds_beta,
-                                                                            interactions_location, interactions_scale);
+                                                                            interactions_location, interactions_scale, with_prior);
         gradient = approximate_gradient.gradient; // extract only the gradient
 
         // (2) Newton-type Robbins-Monro step with gain 1/(i+1) (i starts from 0)
@@ -799,7 +807,7 @@ Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
 
     // --- Approximate Hessian via MCMC at the final estimate (pars) ---
     arma::mat hessian = cpp_compute_mc_hessian(data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, 
-                                            thresholds_beta, interactions_location, interactions_scale); 
+                                            thresholds_beta, interactions_location, interactions_scale, with_prior); 
     
    // create output list and return it
     Rcpp::List out = Rcpp::List::create(

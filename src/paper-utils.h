@@ -172,7 +172,8 @@ ApproximateGradient compute_approximate_gradient(
                                     double thresholds_alpha, 
                                     double thresholds_beta, 
                                     double interactions_location, 
-                                    double interactions_scale);
+                                    double interactions_scale,
+                                    bool include_prior = true); // false: gradient of the log-likelihood only
 
 arma::mat cpp_compute_mc_hessian(const arma::mat &data,
                                 const arma::vec &pars,
@@ -182,7 +183,8 @@ arma::mat cpp_compute_mc_hessian(const arma::mat &data,
                                 double thresholds_alpha, 
                                 double thresholds_beta, 
                                 double interactions_location, 
-                                double interactions_scale);
+                                double interactions_scale,
+                                bool with_prior); // false: Hessian of the log-likelihood only
 
 Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
                                     const arma::vec &pars_init,
@@ -193,7 +195,8 @@ Rcpp::List cpp_compute_robbins_monro(const arma::mat &data,
                                     double interactions_scale,
                                     arma::uword L, // number of simulated observations per iteration (gradient and Hessian by Monte Carlo)
                                     arma::uword sampler_n_iter, // Gibbs sweeps per simulated observation
-                                    arma::uword rm_max_iter = 50); // number of iterations (Newton-type gain; see paper-utils.cpp)
+                                    arma::uword rm_max_iter, // number of iterations (Newton-type gain; see paper-utils.cpp)
+                                    bool with_prior); // false: maximizer of the log-likelihood, without the prior
 
 arma::mat cpp_build_permutations_stats(const arma::mat &permutations,
                                     arma::uword n_pars,

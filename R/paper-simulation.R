@@ -19,7 +19,8 @@
 
     # --- Robbins-Monro hyperparameters ---
     rm_max_iter = 50, # number of iterations of the Newton-type Robbins-Monro (gain 1/(i+1) times the inverse Monte Carlo Hessian
-                      # of the full log-posterior at the pseudo-posterior mode; see cpp_compute_robbins_monro)
+                      # at the start): PH-RM on the full posterior from the pseudo-posterior mode, CoRe-RM on the full
+                      # likelihood from the MPLE; see cpp_compute_robbins_monro
 
     # --- Output control ---
     verbose = FALSE, # whether to print verbose output during the simulation
@@ -596,28 +597,19 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             structure_z <- truth_info[[ref_str_z]]$structure[-c(1:n_thresholds_z)] # only the 0/1 mask of the interaction parameters
             save_sigma2_z <- sample_z$save_sigma2
 
-            # --- Compute utils for the current replicate z ---
+            # --- Anchor (MPLE) and current scale for the current replicate z, as for CoRe ---
             t0_scale <- Sys.time()
-            utils_z <- dmrfit:::dmrf_deriv(pars = pars_z,
-                                            data = sample_z$sample, # include sufficient statistics in the data for pseudo-likelihood function
-                                            P = P,
-                                            n_categories = n_categories_z,
-                                            with_prior = TRUE,
-                                            ncores = 1L,
-                                            thresholds_alpha = thresholds_alpha,
-                                            thresholds_beta = thresholds_beta,
-                                            interactions_location = interactions_location,
-                                            interactions_scale = interactions_scale)
+            anchor_z <- .core_anchor(data = sample_z$sample, pars_map = pars_z, n_categories = n_categories_z, P = P,
+                                     thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                                     interactions_location = interactions_location, interactions_scale = interactions_scale)
 
-            # --- Current scale = Cholesky of Hessian matrix ---
-            current_scale_z <- chol(x = utils_z$hessian)
+            # --- Current scale = Cholesky of the negative Hessian of the log pseudo-likelihood at the anchor ---
+            current_scale_z <- anchor_z$current_scale
 
-            # --- Remove utils_z to free space ---
-            rm(utils_z)
-
-            # --- New scale = Robbins-Monro-based covariance matrix ---
+            # --- New scale = inverse negative Monte Carlo Hessian of the full log-likelihood at its maximizer (no prior),
+            # approximated by Robbins-Monro iterations started at the anchor ---
             robbins_monro_ls <- dmrfit:::cpp_compute_robbins_monro(data = data_z,
-                                                                    pars_init = pars_z,
+                                                                    pars_init = anchor_z$eta_star,
                                                                     n_categories = n_categories_z,
                                                                     thresholds_alpha = thresholds_alpha, 
                                                                     thresholds_beta = thresholds_beta, 
@@ -625,7 +617,8 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
                                                                     interactions_scale = interactions_scale,
                                                                     L = L,
                                                                     sampler_n_iter = inner_gibbs_iter,
-                                                                    rm_max_iter = rm_max_iter)
+                                                                    rm_max_iter = rm_max_iter,
+                                                                    with_prior = FALSE)
             new_scale_z <- t(chol(qr.solve(-robbins_monro_ls$hessian)))
             scale_elapsed_z <- as.numeric(difftime(Sys.time(), t0_scale, units = "secs"))
 
@@ -633,7 +626,7 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             draws_core_rm <- dmrfit:::cpp_core_sampler(data = data_z,
                                                         pars = pars_z,
                                                         n_categories = n_categories_z,
-                                                        pmles = pars_z, # pivot at the pseudo-posterior mode, as CoRe and CoRe-MCH (the RM estimate enters only through the Hessian)
+                                                        pmles = anchor_z$eta_star, # the RM estimate enters only through the covariance
                                                         current_scale = current_scale_z,   
                                                         new_scale = new_scale_z, 
                                                         nsim = nsim, 
@@ -665,6 +658,7 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
                                         interactions_scale = interactions_scale,
                                         n_categories = n_categories_z,
                                         pair_seed = .pair_seed(index_sim, z))
+            attr(metrics, "anchor") <- anchor_z$anchor
             return(metrics)
         }
 
@@ -688,26 +682,16 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             structure_z <- truth_info[[ref_str_z]]$structure[-c(1:n_thresholds_z)] # only the 0/1 mask of the interaction parameters
             save_sigma2_z <- sample_z$save_sigma2
 
-            # --- Compute utils for the current replicate z ---
+            # --- Anchor (MPLE) and current scale for the current replicate z, as for CoRe ---
             t0_scale <- Sys.time()
-            utils_z <- dmrfit:::dmrf_deriv(pars = pars_z,
-                                            data = sample_z$sample, # include sufficient statistics in the data for pseudo-likelihood function
-                                            P = P,
-                                            n_categories = n_categories_z,
-                                            with_prior = TRUE,
-                                            ncores = 1L,
-                                            thresholds_alpha = thresholds_alpha,
-                                            thresholds_beta = thresholds_beta,
-                                            interactions_location = interactions_location,
-                                            interactions_scale = interactions_scale)
+            anchor_z <- .core_anchor(data = sample_z$sample, pars_map = pars_z, n_categories = n_categories_z, P = P,
+                                     thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                                     interactions_location = interactions_location, interactions_scale = interactions_scale)
 
-            # --- Current scale = Cholesky of Hessian matrix ---
-            current_scale_z <- chol(x = utils_z$hessian)
+            # --- Current scale = Cholesky of the negative Hessian of the log pseudo-likelihood at the anchor ---
+            current_scale_z <- anchor_z$current_scale
 
-            # --- Remove utils_z to free space ---
-            rm(utils_z)
-
-            # --- New scale = Covariance matrix based on the Monte-Carlo-estimated Hessian ---
+            # --- New scale = inverse negative Monte Carlo Hessian of the full log-likelihood (no prior) at the pseudo-posterior mode ---
             mc_hessian_z <- dmrfit:::cpp_compute_mc_hessian(data = data_z,
                                                             pars = pars_z,
                                                             n_categories = n_categories_z,
@@ -716,7 +700,8 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
                                                             thresholds_alpha = thresholds_alpha, 
                                                             thresholds_beta = thresholds_beta, 
                                                             interactions_location = interactions_location, 
-                                                            interactions_scale = interactions_scale)
+                                                            interactions_scale = interactions_scale,
+                                                            with_prior = FALSE)
             new_scale_z <- t(chol(qr.solve(-mc_hessian_z)))
             scale_elapsed_z <- as.numeric(difftime(Sys.time(), t0_scale, units = "secs"))
 
@@ -724,7 +709,7 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             draws_core_mch <- dmrfit:::cpp_core_sampler(data = data_z,
                                                         pars = pars_z, 
                                                         n_categories = n_categories_z,
-                                                        pmles = pars_z, 
+                                                        pmles = anchor_z$eta_star, 
                                                         current_scale = current_scale_z,   
                                                         new_scale = new_scale_z, 
                                                         nsim = nsim, 
@@ -757,6 +742,7 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
                                         n_categories = n_categories_z,
                                         pair_seed = .pair_seed(index_sim, z))
 
+            attr(metrics, "anchor") <- anchor_z$anchor
             return(metrics)
         }
 

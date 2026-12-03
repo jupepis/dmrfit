@@ -341,8 +341,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_compute_mc_hessian
-arma::mat cpp_compute_mc_hessian(const arma::mat& data, const arma::vec& pars, const arma::uvec& n_categories, arma::uword L, arma::uword sampler_n_iter, double thresholds_alpha, double thresholds_beta, double interactions_location, double interactions_scale);
-RcppExport SEXP _dmrfit_cpp_compute_mc_hessian(SEXP dataSEXP, SEXP parsSEXP, SEXP n_categoriesSEXP, SEXP LSEXP, SEXP sampler_n_iterSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP interactions_locationSEXP, SEXP interactions_scaleSEXP) {
+arma::mat cpp_compute_mc_hessian(const arma::mat& data, const arma::vec& pars, const arma::uvec& n_categories, arma::uword L, arma::uword sampler_n_iter, double thresholds_alpha, double thresholds_beta, double interactions_location, double interactions_scale, bool with_prior);
+RcppExport SEXP _dmrfit_cpp_compute_mc_hessian(SEXP dataSEXP, SEXP parsSEXP, SEXP n_categoriesSEXP, SEXP LSEXP, SEXP sampler_n_iterSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP interactions_locationSEXP, SEXP interactions_scaleSEXP, SEXP with_priorSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -355,13 +355,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type thresholds_beta(thresholds_betaSEXP);
     Rcpp::traits::input_parameter< double >::type interactions_location(interactions_locationSEXP);
     Rcpp::traits::input_parameter< double >::type interactions_scale(interactions_scaleSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_compute_mc_hessian(data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale));
+    Rcpp::traits::input_parameter< bool >::type with_prior(with_priorSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_compute_mc_hessian(data, pars, n_categories, L, sampler_n_iter, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, with_prior));
     return rcpp_result_gen;
 END_RCPP
 }
 // cpp_compute_robbins_monro
-Rcpp::List cpp_compute_robbins_monro(const arma::mat& data, const arma::vec& pars_init, const arma::uvec& n_categories, double thresholds_alpha, double thresholds_beta, double interactions_location, double interactions_scale, arma::uword L, arma::uword sampler_n_iter, arma::uword rm_max_iter);
-RcppExport SEXP _dmrfit_cpp_compute_robbins_monro(SEXP dataSEXP, SEXP pars_initSEXP, SEXP n_categoriesSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP interactions_locationSEXP, SEXP interactions_scaleSEXP, SEXP LSEXP, SEXP sampler_n_iterSEXP, SEXP rm_max_iterSEXP) {
+Rcpp::List cpp_compute_robbins_monro(const arma::mat& data, const arma::vec& pars_init, const arma::uvec& n_categories, double thresholds_alpha, double thresholds_beta, double interactions_location, double interactions_scale, arma::uword L, arma::uword sampler_n_iter, arma::uword rm_max_iter, bool with_prior);
+RcppExport SEXP _dmrfit_cpp_compute_robbins_monro(SEXP dataSEXP, SEXP pars_initSEXP, SEXP n_categoriesSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP interactions_locationSEXP, SEXP interactions_scaleSEXP, SEXP LSEXP, SEXP sampler_n_iterSEXP, SEXP rm_max_iterSEXP, SEXP with_priorSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -375,7 +376,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< arma::uword >::type L(LSEXP);
     Rcpp::traits::input_parameter< arma::uword >::type sampler_n_iter(sampler_n_iterSEXP);
     Rcpp::traits::input_parameter< arma::uword >::type rm_max_iter(rm_max_iterSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_compute_robbins_monro(data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter));
+    Rcpp::traits::input_parameter< bool >::type with_prior(with_priorSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_compute_robbins_monro(data, pars_init, n_categories, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter, with_prior));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -478,8 +480,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_dmrfit_cpp_pseudo_sampler", (DL_FUNC) &_dmrfit_cpp_pseudo_sampler, 13},
     {"_dmrfit_cpp_rmmh_pseudo_sampler", (DL_FUNC) &_dmrfit_cpp_rmmh_pseudo_sampler, 14},
     {"_dmrfit_cpp_gibbs_sampler_omrf", (DL_FUNC) &_dmrfit_cpp_gibbs_sampler_omrf, 8},
-    {"_dmrfit_cpp_compute_mc_hessian", (DL_FUNC) &_dmrfit_cpp_compute_mc_hessian, 9},
-    {"_dmrfit_cpp_compute_robbins_monro", (DL_FUNC) &_dmrfit_cpp_compute_robbins_monro, 10},
+    {"_dmrfit_cpp_compute_mc_hessian", (DL_FUNC) &_dmrfit_cpp_compute_mc_hessian, 10},
+    {"_dmrfit_cpp_compute_robbins_monro", (DL_FUNC) &_dmrfit_cpp_compute_robbins_monro, 11},
     {"_dmrfit_cpp_build_permutations_stats", (DL_FUNC) &_dmrfit_cpp_build_permutations_stats, 4},
     {"_dmrfit_cpp_prior_curvature", (DL_FUNC) &_dmrfit_cpp_prior_curvature, 6},
     {"_dmrfit_cpp_mvnrnd_arma", (DL_FUNC) &_dmrfit_cpp_mvnrnd_arma, 3},

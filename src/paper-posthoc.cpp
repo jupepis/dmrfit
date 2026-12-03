@@ -72,7 +72,7 @@ Rcpp::List cpp_mc_hessian_correction(const arma::vec& pars,
     // Monte Carlo approximation of the Hessian at `pars`
     arma::mat hessian_mc = cpp_compute_mc_hessian(data, pars, n_categories, L, sampler_n_iter, 
                                               thresholds_alpha, thresholds_beta, 
-                                              interactions_location, interactions_scale); // default sampler_n_iter = 1
+                                              interactions_location, interactions_scale, true); // with the prior curvature
     arma::mat hessian_mc_sym = (hessian_mc + hessian_mc.t()) * 0.5; // symmetrize the Hessian to avoid numerical issues (because MCMC-based)
 
     // Compute the Cholesky of the inverse of the negative Hessian
@@ -125,7 +125,7 @@ Rcpp::List cpp_rm_correction(const arma::vec& pars,
 
     // Run Robbins-Monro stochastic approximation
     Rcpp::List rm = cpp_compute_robbins_monro(data, pars, n_categories, thresholds_alpha, thresholds_beta,
-                                            interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter);
+                                            interactions_location, interactions_scale, L, sampler_n_iter, rm_max_iter, true); // full posterior
     arma::vec pars_star  = Rcpp::as<arma::vec>(rm["pars"]);
     arma::mat hessian_rm = Rcpp::as<arma::mat>(rm["hessian"]);
     arma::mat hessian_rm_sym = 0.5 * (hessian_rm + hessian_rm.t()); // symmetrize the Hessian to avoid numerical issues (because MCMC-based)
