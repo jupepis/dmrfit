@@ -860,3 +860,21 @@ arma::mat cpp_build_permutations_stats(const arma::mat &permutations,
     return X;
 }
 
+
+
+// Prior curvature: negative Hessian of the log prior, a diagonal matrix (beta-prime on the thresholds, Cauchy on the
+// interactions). `pars` is ordered [thresholds, interactions].
+// [[Rcpp::export]]
+arma::mat cpp_prior_curvature(const arma::vec& pars,
+                              arma::uword n_thresholds,
+                              double thresholds_alpha,
+                              double thresholds_beta,
+                              double interactions_location,
+                              double interactions_scale)
+{
+    arma::vec second_derivative = arma::join_cols(
+        log_beta_prime_second_derivative(pars.head(n_thresholds), thresholds_alpha, thresholds_beta),
+        log_dcauchy_second_derivative(pars.tail(pars.n_elem - n_thresholds), interactions_location, interactions_scale));
+
+    return arma::diagmat(-second_derivative);
+}

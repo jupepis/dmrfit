@@ -12,7 +12,7 @@
     interactions_scale = 2.5, # scale parameter for the normal prior on interactions
 
     # --- Gibbs sampler hyperparameters ---
-    L = 1e05, # number of samples used by RM and MCH routines and by the model-based GHW covariance of CoRe
+    L = 1e05, # number of samples used by RM and MCH routines and by the model-based GHW covariance (CoRe, PH-GHW)
     L_DMH = 25000, # number of samples to approximate gradient (used inside the DMH) 
     new_data_sample_inner_gibbs_iter = 5000, # inner Gibbs iterations for generating new data samples (using random start value)
     inner_gibbs_iter = 5, # inner Gibbs iterations for approximating gradient (using warm start value)
@@ -433,10 +433,24 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             rm(draws_rm)
 
             # ---- GHW (Godambe-Huber-White correction) ----
-            draws_ghw <- dmrfit:::cpp_ghw_correction(pars = pmles_z ,draws = draws_pp$draws, chol_hessian = chol_hessian_z, GHW = utils_z$HW) # [[utils_z$HW may be utils_z$GHW]]
+            # Covariance: inverse of (model-based GHW precision of the pseudo-likelihood at the pseudo-MAP + prior curvature)
+            t0_ghw <- Sys.time()
+            sigma_mb_z <- .sigma_mb(at = pmles_z, data = data_z, n_categories = n_categories_z, P = P, mc_draws = L,
+                                    mc_gibbs_iter = inner_gibbs_iter, thresholds_alpha = thresholds_alpha,
+                                    thresholds_beta = thresholds_beta, interactions_location = interactions_location,
+                                    interactions_scale = interactions_scale)
+            prior_curvature_z <- dmrfit:::cpp_prior_curvature(pars = pmles_z, n_thresholds = n_thresholds_z,
+                                                              thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                                                              interactions_location = interactions_location,
+                                                              interactions_scale = interactions_scale)
+            ghw_z <- solve(solve(sigma_mb_z) + prior_curvature_z)
+            ghw_z <- (ghw_z + t(ghw_z)) / 2
+            ghw_elapsed_z <- as.numeric(difftime(Sys.time(), t0_ghw, units = "secs"))
 
-            # Adjust elapsed time estimate (including Hessian/current_scale computation and GHW correction time)
-            draws_ghw$seconds_elapsed <- scale_elapsed_z + draws_pp$seconds_elapsed + draws_ghw$seconds_elapsed
+            draws_ghw <- dmrfit:::cpp_ghw_correction(pars = pmles_z, draws = draws_pp$draws, chol_hessian = chol_hessian_z, GHW = ghw_z)
+
+            # Adjust elapsed time estimate (including Hessian/current_scale computation, GHW covariance and correction time)
+            draws_ghw$seconds_elapsed <- scale_elapsed_z + ghw_elapsed_z + draws_pp$seconds_elapsed + draws_ghw$seconds_elapsed
 
             # Metrics for GHW draws
             metrics$GHW <- .compute_metrics(x = draws_ghw, 

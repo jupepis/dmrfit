@@ -69,6 +69,10 @@ cpp_build_permutations_stats <- function(permutations, n_pars, n_thresholds, n_c
     .Call(`_dmrfit_cpp_build_permutations_stats`, permutations, n_pars, n_thresholds, n_categories)
 }
 
+cpp_prior_curvature <- function(pars, n_thresholds, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale) {
+    .Call(`_dmrfit_cpp_prior_curvature`, pars, n_thresholds, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale)
+}
+
 cpp_mvnrnd_arma <- function(mu, Sigma, n) {
     .Call(`_dmrfit_cpp_mvnrnd_arma`, mu, Sigma, n)
 }

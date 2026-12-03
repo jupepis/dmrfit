@@ -393,6 +393,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_prior_curvature
+arma::mat cpp_prior_curvature(const arma::vec& pars, arma::uword n_thresholds, double thresholds_alpha, double thresholds_beta, double interactions_location, double interactions_scale);
+RcppExport SEXP _dmrfit_cpp_prior_curvature(SEXP parsSEXP, SEXP n_thresholdsSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP interactions_locationSEXP, SEXP interactions_scaleSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::vec& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< arma::uword >::type n_thresholds(n_thresholdsSEXP);
+    Rcpp::traits::input_parameter< double >::type thresholds_alpha(thresholds_alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type thresholds_beta(thresholds_betaSEXP);
+    Rcpp::traits::input_parameter< double >::type interactions_location(interactions_locationSEXP);
+    Rcpp::traits::input_parameter< double >::type interactions_scale(interactions_scaleSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_prior_curvature(pars, n_thresholds, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_mvnrnd_arma
 arma::mat cpp_mvnrnd_arma(const arma::vec& mu, const arma::mat& Sigma, int n);
 RcppExport SEXP _dmrfit_cpp_mvnrnd_arma(SEXP muSEXP, SEXP SigmaSEXP, SEXP nSEXP) {
@@ -465,6 +481,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_dmrfit_cpp_compute_mc_hessian", (DL_FUNC) &_dmrfit_cpp_compute_mc_hessian, 9},
     {"_dmrfit_cpp_compute_robbins_monro", (DL_FUNC) &_dmrfit_cpp_compute_robbins_monro, 10},
     {"_dmrfit_cpp_build_permutations_stats", (DL_FUNC) &_dmrfit_cpp_build_permutations_stats, 4},
+    {"_dmrfit_cpp_prior_curvature", (DL_FUNC) &_dmrfit_cpp_prior_curvature, 6},
     {"_dmrfit_cpp_mvnrnd_arma", (DL_FUNC) &_dmrfit_cpp_mvnrnd_arma, 3},
     {"_dmrfit_dmrf_deriv", (DL_FUNC) &_dmrfit_dmrf_deriv, 10},
     {"_dmrfit_cpp_npseudologlik", (DL_FUNC) &_dmrfit_cpp_npseudologlik, 10},
