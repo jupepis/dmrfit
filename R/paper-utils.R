@@ -569,8 +569,8 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
 #' values larger than 20 in absolute value) the pseudo-posterior mode is used instead.
 #' @param data matrix with the responses and the cross-product columns (as returned by .process_data(suff_stats = TRUE))
 #' @param pars_map pseudo-posterior mode
-#' @return a list with eta_star, anchor ("MPLE" or "pseudo-posterior mode"), current_scale (upper Cholesky factor of the
-#' negative Hessian of the log pseudo-likelihood at eta_star) and HW (sample-based GHW covariance at eta_star, no prior)
+#' @return a list with eta_star, anchor ("MPLE" or "pseudo-posterior mode") and current_scale (upper Cholesky factor of the
+#' negative Hessian of the log pseudo-likelihood at eta_star)
 #' @noRd
 .core_anchor <- function(data, pars_map, n_categories, P, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale){
     eta_star <- suppressWarnings(tryCatch(as.vector(cpp_optimize(data = data, parinit = pars_map, n_categories = n_categories,
@@ -590,7 +590,43 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
     d <- dmrf_deriv(pars = eta_star, data = data, P = P, n_categories = n_categories, with_prior = FALSE, ncores = 1L,
                     thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
                     interactions_location = interactions_location, interactions_scale = interactions_scale)
-    list(eta_star = eta_star, anchor = anchor, current_scale = chol(d$hessian), HW = (d$HW + t(d$HW)) / 2)
+    list(eta_star = eta_star, anchor = anchor, current_scale = chol(d$hessian))
+}
+
+# .sigma_mb (internal): model-based Godambe-Huber-White covariance of the pseudo-likelihood at `at`, without the prior.
+# The expected negative Hessian H and score covariance J are estimated from `mc_draws` response patterns simulated at
+# `at` (`mc_gibbs_iter` Gibbs iterations from randomly chosen observed patterns), scaled to the n observations.
+# Returns the symmetric matrix H^-1 J H^-1. It uses the current random number stream.
+.sigma_mb <- function(at, data, n_categories, P, mc_draws, mc_gibbs_iter, thresholds_alpha, thresholds_beta,
+                      interactions_location, interactions_scale){
+    n <- nrow(data)
+    n_thresholds <- sum(n_categories - 1)
+    thresholds <- matrix(0, P, max(n_categories) - 1)
+    position <- 0
+    for(p in seq_len(P)){
+        for(h in seq_len(n_categories[p] - 1)){
+            position <- position + 1
+            thresholds[p, h] <- at[position]
+        }
+    }
+    interactions <- matrix(0, P, P)
+    interactions[lower.tri(interactions)] <- at[-seq_len(n_thresholds)]
+    interactions <- interactions + t(interactions)
+
+    start <- data[sample.int(n, mc_draws, replace = TRUE), seq_len(P), drop = FALSE] # warm start at observed patterns
+    storage.mode(start) <- "integer"
+    patterns <- cpp_gibbs_sampler_omrf(mu = thresholds, sigma = interactions, n_categories = n_categories, N = mc_draws,
+                                       P = P, iter = mc_gibbs_iter, X_start = start, save_iter = FALSE)$X
+    d <- dmrf_deriv(pars = at, data = patterns, P = P, n_categories = n_categories, with_prior = FALSE, ncores = 1L,
+                    thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                    interactions_location = interactions_location, interactions_scale = interactions_scale)
+
+    H <- d$hessian * n / mc_draws
+    mean_score <- as.vector(d$gradient) / mc_draws # its sign is irrelevant below
+    J <- (d$FisherInfo - mc_draws * tcrossprod(mean_score)) * n / mc_draws
+    H_inverse <- solve(H)
+    V <- H_inverse %*% J %*% H_inverse
+    (V + t(V)) / 2
 }
 
 # .pair_seed (internal): deterministic seed for the bivariate-overlap pairs of replicate z in

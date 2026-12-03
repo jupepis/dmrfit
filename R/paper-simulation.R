@@ -12,7 +12,7 @@
     interactions_scale = 2.5, # scale parameter for the normal prior on interactions
 
     # --- Gibbs sampler hyperparameters ---
-    L = 1e05, # number of samples used by RM and MCH routines
+    L = 1e05, # number of samples used by RM and MCH routines and by the model-based GHW covariance of CoRe
     L_DMH = 25000, # number of samples to approximate gradient (used inside the DMH) 
     new_data_sample_inner_gibbs_iter = 5000, # inner Gibbs iterations for generating new data samples (using random start value)
     inner_gibbs_iter = 5, # inner Gibbs iterations for approximating gradient (using warm start value)
@@ -513,8 +513,12 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             # --- Current scale = Cholesky of the negative Hessian of the log pseudo-likelihood at the anchor ---
             current_scale_z <- anchor_z$current_scale
 
-            # --- New scale = Godambe-Huber-White matrix (likelihood only) ---
-            new_scale_z <- t(chol(anchor_z$HW))
+            # --- New scale = model-based Godambe-Huber-White matrix at the pseudo-posterior mode (likelihood only) ---
+            sigma_mb_z <- .sigma_mb(at = pars_z, data = data_z, n_categories = n_categories_z, P = P, mc_draws = L,
+                                    mc_gibbs_iter = inner_gibbs_iter, thresholds_alpha = thresholds_alpha,
+                                    thresholds_beta = thresholds_beta, interactions_location = interactions_location,
+                                    interactions_scale = interactions_scale)
+            new_scale_z <- t(chol(sigma_mb_z))
             scale_elapsed_z <- as.numeric(difftime(Sys.time(), t0_scale, units = "secs"))
 
             # --- Compute CoRe draws ---
