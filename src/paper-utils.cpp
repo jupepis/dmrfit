@@ -324,7 +324,8 @@ PseudoGradient compute_pseudo_gradient(
                                     double thresholds_alpha, 
                                     double thresholds_beta, 
                                     double interactions_location, 
-                                    double interactions_scale)
+                                    double interactions_scale,
+                                    bool include_prior)
 {
 
     PseudoGradient out;
@@ -344,8 +345,10 @@ PseudoGradient compute_pseudo_gradient(
 
     // --- Compute log-prior at current parameters ---
     arma::vec log_prior(n_pars,arma::fill::zeros);
-    log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
-    log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    if(include_prior){
+        log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
+        log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    }
 
     // --- Add prior contribution and sufficient statistics to gradient ---
     gradient += log_prior + stats; 
@@ -460,14 +463,14 @@ double fishermala_core_log_acceptance_ratio(const arma::vec& beta_current,
     // --- Calculate log-likelihood difference between current and proposed parameters (on original scale) ---
     double loglik_data = arma::accu((eta_proposed - eta_current) % obs_stats) + logZ_ratio; // logZ_ratio is calcualted on the original scale (eta)
 
-    // --- Calculate log-prior (on original scale) ---
+    // --- Calculate log-prior (on CoRe scale: the prior is on beta, no Jacobian since the map is linear) ---
     double log_prior = arma::accu(
-                        log_beta_prime(eta_proposed(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta) - 
-                        log_beta_prime(eta_current(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta)
+                        log_beta_prime(beta_proposed(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta) - 
+                        log_beta_prime(beta_current(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta)
                         ) + 
                     arma::accu(
-                        log_dcauchy(eta_proposed(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale) - 
-                        log_dcauchy(eta_current(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale)
+                        log_dcauchy(beta_proposed(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale) - 
+                        log_dcauchy(beta_current(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale)
                     );
 
     // --- Calculate log-acceptance ratio ---

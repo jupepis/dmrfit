@@ -563,6 +563,36 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
 # .process_metrics (internal) --  to be written as post processing function when results are in
 
 
+#' core_anchor (internal)
+#' @description anchor of the CoRe map and likelihood-only quantities at it: the maximum pseudo-likelihood estimate (MPLE),
+#' computed without the prior from the pseudo-posterior mode. When it does not exist (optimizer error, non-finite values or
+#' values larger than 20 in absolute value) the pseudo-posterior mode is used instead.
+#' @param data matrix with the responses and the cross-product columns (as returned by .process_data(suff_stats = TRUE))
+#' @param pars_map pseudo-posterior mode
+#' @return a list with eta_star, anchor ("MPLE" or "pseudo-posterior mode"), current_scale (upper Cholesky factor of the
+#' negative Hessian of the log pseudo-likelihood at eta_star) and HW (sample-based GHW covariance at eta_star, no prior)
+#' @noRd
+.core_anchor <- function(data, pars_map, n_categories, P, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale){
+    eta_star <- suppressWarnings(tryCatch(as.vector(cpp_optimize(data = data, parinit = pars_map, n_categories = n_categories,
+                                                                 P = P, f_term = sqrt(.Machine$double.eps),
+                                                                 m_term = sqrt(.Machine$double.eps), n_iter_max = 100,
+                                                                 rinit = 1.0, rmax = 10.0, with_prior = FALSE, epsilon = 1e-06,
+                                                                 ncores = 1L, thresholds_alpha = thresholds_alpha,
+                                                                 thresholds_beta = thresholds_beta,
+                                                                 interactions_location = interactions_location,
+                                                                 interactions_scale = interactions_scale)$argument),
+                                          error = function(e) NULL))
+    anchor <- "MPLE"
+    if(is.null(eta_star) || any(!is.finite(eta_star)) || max(abs(eta_star)) > 20){
+        eta_star <- as.vector(pars_map)
+        anchor <- "pseudo-posterior mode"
+    }
+    d <- dmrf_deriv(pars = eta_star, data = data, P = P, n_categories = n_categories, with_prior = FALSE, ncores = 1L,
+                    thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                    interactions_location = interactions_location, interactions_scale = interactions_scale)
+    list(eta_star = eta_star, anchor = anchor, current_scale = chol(d$hessian), HW = (d$HW + t(d$HW)) / 2)
+}
+
 # .pair_seed (internal): deterministic seed for the bivariate-overlap pairs of replicate z in
 # condition index_sim, so every method (and the P = 10 DMH-vs-exact check) uses the same pairs
 .pair_seed <- function(index_sim, z) {

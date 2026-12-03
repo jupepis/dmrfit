@@ -105,7 +105,8 @@ PseudoGradient compute_pseudo_gradient(
                                     double thresholds_alpha, 
                                     double thresholds_beta, 
                                     double interactions_location, 
-                                    double interactions_scale);
+                                    double interactions_scale,
+                                    bool include_prior = true); // false: likelihood terms only (CoRe puts the prior on beta)
 
                                     // FisherMALA CoRe log acceptance ratio
 double fishermala_core_log_acceptance_ratio(const arma::vec& beta_current,

@@ -194,7 +194,7 @@ Rcpp::List cpp_optimize(
         rho = (f_try-f)/preddiff;
 
         if(f_try < arma::datum::inf){
-            is_terminate = (std::abs(f_try-f) < f_term) || (abs(preddiff) < m_term);
+            is_terminate = (std::abs(f_try-f) < f_term) || (std::abs(preddiff) < m_term);
         } 
         else{
             is_terminate = false;
@@ -362,7 +362,7 @@ Rcpp::List cpp_optimize_with_structure(
         rho = (f_try-f)/preddiff;
 
         if(f_try < arma::datum::inf){
-            is_terminate = (std::abs(f_try-f) < f_term) || (abs(preddiff) < m_term);
+            is_terminate = (std::abs(f_try-f) < f_term) || (std::abs(preddiff) < m_term);
         } 
         else{
             is_terminate = false;
@@ -535,7 +535,7 @@ Rcpp::List cpp_optimize_profile(
         rho = (f_try-f)/preddiff;
 
         if(f_try < arma::datum::inf){
-            is_terminate = (std::abs(f_try-f) < f_term) || (abs(preddiff) < m_term);
+            is_terminate = (std::abs(f_try-f) < f_term) || (std::abs(preddiff) < m_term);
         } 
         else{
             is_terminate = false;

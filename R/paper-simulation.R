@@ -504,34 +504,24 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
             structure_z <- truth_info[[ref_str_z]]$structure[-c(1:n_thresholds_z)] # only the 0/1 mask of the interaction parameters
             save_sigma2_z <- sample_z$save_sigma2
 
-            # --- Compute utils for the current replicate z ---
+            # --- Anchor (MPLE) and likelihood-only scales for the current replicate z ---
             t0_scale <- Sys.time()
-            utils_z <- dmrfit:::dmrf_deriv(pars = pars_z,
-                                            data = sample_z$sample, # include sufficient statistics in the data for pseudo-likelihood function
-                                            P = P,
-                                            n_categories = n_categories_z,
-                                            with_prior = TRUE,
-                                            ncores = 1L,
-                                            thresholds_alpha = thresholds_alpha,
-                                            thresholds_beta = thresholds_beta,
-                                            interactions_location = interactions_location,
-                                            interactions_scale = interactions_scale)
+            anchor_z <- .core_anchor(data = sample_z$sample, pars_map = pars_z, n_categories = n_categories_z, P = P,
+                                     thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                                     interactions_location = interactions_location, interactions_scale = interactions_scale)
 
-            # --- Current scale = Cholesky of Hessian matrix ---
-            current_scale_z <- chol(x = utils_z$hessian)
+            # --- Current scale = Cholesky of the negative Hessian of the log pseudo-likelihood at the anchor ---
+            current_scale_z <- anchor_z$current_scale
 
-            # --- New scale = Godambe-Huber-White matrix ---
-            new_scale_z <- t(chol(utils_z$HW))
+            # --- New scale = Godambe-Huber-White matrix (likelihood only) ---
+            new_scale_z <- t(chol(anchor_z$HW))
             scale_elapsed_z <- as.numeric(difftime(Sys.time(), t0_scale, units = "secs"))
-
-            # --- Remove utils_z to free space ---
-            rm(utils_z)
 
             # --- Compute CoRe draws ---
             draws_core <- dmrfit:::cpp_core_sampler(data = data_z,
                                                     pars = pars_z, 
                                                     n_categories = n_categories_z,
-                                                    pmles = pars_z, 
+                                                    pmles = anchor_z$eta_star, 
                                                     current_scale = current_scale_z,   
                                                     new_scale = new_scale_z, 
                                                     nsim = nsim, 
@@ -564,6 +554,7 @@ simulation <- function(data, condition, master_seed, folder = "pl_project/", Q =
                                         n_categories = n_categories_z,
                                         pair_seed = .pair_seed(index_sim, z))
 
+            attr(metrics, "anchor") <- anchor_z$anchor # an attribute, so the names of metrics stay as for the other methods
             return(metrics)
         }
         # --- Metrics for CoRe draws done ---
