@@ -236,7 +236,8 @@ build_conditions <- function(P = c(6, 10, 15, 22), N = c(500, 1000, 2000, 3000),
 #' select_bivariate_pairs (internal)
 #' @description Randomly selects one representative parameter pair from each
 #'   of three categories (interaction-interaction, threshold-interaction,
-#'   threshold-threshold) for bivariate overlap computation. For
+#'   threshold-threshold) for bivariate overlap computation. The two thresholds
+#'   belong to the same variable (no such pair if all variables are binary). For
 #'   interaction-interaction and threshold-interaction, restricts selection to
 #'   pairs sharing a variable (the pairs most likely to show real posterior
 #'   correlation, and most directly testing CoRe's covariance correction) and
@@ -324,10 +325,12 @@ build_conditions <- function(P = c(6, 10, 15, 22), N = c(500, 1000, 2000, 3000),
         out$threshold_interaction <- c(thr_idx, n_thresholds + picked_edge)
     }
 
-    if (n_thresholds >= 2) {
-        # --- threshold-threshold: any two distinct thresholds ---
-        picked <- sample(1:n_thresholds, 2)
-        out$threshold_threshold <- picked
+    ordinal <- which(n_categories > 2)   # variables with at least two thresholds
+    if (length(ordinal) >= 1) {
+        # --- threshold-threshold: two distinct thresholds of the same variable ---
+        node <- ordinal[sample.int(length(ordinal), 1)]
+        node_thr <- which(thr_owner == node)
+        out$threshold_threshold <- node_thr[sample.int(length(node_thr), 2)]
     }
 
     out
