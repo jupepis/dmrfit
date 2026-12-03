@@ -1,8 +1,8 @@
 .HYPER <- list(
     # --- Sampler hyperparameters ---
     nsim = 2e04, # number of posterior draws
-    burnin = 4500, # number of burnin draws
-    adaptive_stage_n_iter = 500, # number of iterations for the adaptive stage of the exact sampler (for P <= 10)
+    burnin = 15000, # number of burnin draws (step size and preconditioner are frozen after it; at P = 22 sigma2 settles after about 15,000 iterations, 4,500 left it 20% too small)
+    adaptive_stage_n_iter = 500, # number of iterations of the initial adaptive stage of all FisherMALA samplers, before burn-in
     sigma2 = 1.0, # default value for sigma2 (meant to work well for any case; however, for ordinal casa with >2 levels, we set it to 0.001)
 
     # --- Priors hyperparameters ---
