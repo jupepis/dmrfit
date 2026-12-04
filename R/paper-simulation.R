@@ -11,6 +11,10 @@
     interactions_location = 0.0, # location parameter for the normal prior on interactions
     interactions_scale = 2.5, # scale parameter for the normal prior on interactions
 
+    # --- Edge selection hyperparameters ---
+    inclusion_prob = 0.5, # prior inclusion probability of an edge
+    spike_slab_crossing = 3, # the spike and slab densities of an interaction cross at +- 3 reference standard deviations
+
     # --- Gibbs sampler hyperparameters ---
     L = 1e05, # number of samples used by RM and MCH routines and by the model-based GHW covariance (CoRe, PH-GHW)
     L_DMH = 25000, # number of samples to approximate gradient (used inside the DMH) 

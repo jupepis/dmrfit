@@ -637,3 +637,99 @@ bivariate_overlapping_index <- function(d1, d2, n_grid = 128) {
 .pair_seed <- function(index_sim, z) {
     as.integer(index_sim) * 1000L + as.integer(z)
 }
+
+# --- Edge selection with a continuous spike-and-slab prior ---
+
+# .selection_xi (internal): factor xi of the spike variance xi * s2 for n observations. The slab variance is n * s2, and
+# the two normal densities cross at +- crossing * sqrt(s2): n log(n / xi) / (n / xi - 1) = crossing^2, with n / xi > 1
+# (Marsman et al., 2022). A root exists for n > crossing^2.
+.selection_xi <- function(n, crossing = .HYPER$spike_slab_crossing){
+    stopifnot(length(n) == 1, length(crossing) == 1, crossing > 0)
+    if(n <= crossing^2){
+        stop("n must be larger than crossing^2.")
+    }
+    f <- function(r) n * log(r) - crossing^2 * (r - 1) # zero at r = 1, maximum at r = n / crossing^2, then decreasing
+    lower <- n / crossing^2
+    upper <- 2 * lower
+    while(f(upper) > 0) upper <- 2 * upper
+    r <- stats::uniroot(f, lower = lower, upper = upper, tol = 1e-12 * lower)$root
+    n / r
+}
+
+# .selection_setup (internal): quantities of a dataset that all selection samplers share, computed once and stored.
+# `data` holds the observed categories in its first P columns (further columns are ignored). The pseudo-posterior mode
+# is the one of the estimation prior (computed here unless `pars_map` is given), the anchor and L come from
+# .core_anchor() and Sigma_MB from .sigma_mb() at the mode. The reference variances s2 are the diagonal elements of
+# Sigma_MB for the interactions, tau2_slab = n * s2 and tau2_spike = xi * s2. With `seed` the random number stream is
+# set before Sigma_MB is simulated, otherwise the current stream is used.
+.selection_setup <- function(data, n_categories, P, pars_map = NULL, seed = NULL, mc_draws = .HYPER$L,
+                             mc_gibbs_iter = .HYPER$inner_gibbs_iter, inclusion_prob = .HYPER$inclusion_prob,
+                             crossing = .HYPER$spike_slab_crossing, thresholds_alpha = .HYPER$thresholds_alpha,
+                             thresholds_beta = .HYPER$thresholds_beta,
+                             interactions_location = .HYPER$interactions_location,
+                             interactions_scale = .HYPER$interactions_scale){
+    X <- as.matrix(data)[, seq_len(P), drop = FALSE]
+    n <- nrow(X)
+    n_thresholds <- sum(n_categories - 1)
+    pairs <- which(lower.tri(diag(P)), arr.ind = TRUE) # order of the interactions
+    suff <- cbind(X, 2.0 * X[, pairs[, 1], drop = FALSE] * X[, pairs[, 2], drop = FALSE])
+    priors <- list(thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                   interactions_location = interactions_location, interactions_scale = interactions_scale)
+
+    if(is.null(pars_map)){
+        pars_map <- do.call(cpp_optimize, c(list(data = suff, parinit = rep(0.0, n_thresholds + nrow(pairs)),
+                                                 n_categories = n_categories, P = P, f_term = sqrt(.Machine$double.eps),
+                                                 m_term = sqrt(.Machine$double.eps), n_iter_max = 100, rinit = 1.0,
+                                                 rmax = 10.0, with_prior = TRUE, epsilon = 1e-06, ncores = 1L),
+                                            priors))$argument
+    }
+    pars_map <- as.vector(pars_map)
+    stopifnot(length(pars_map) == n_thresholds + nrow(pairs), all(is.finite(pars_map)))
+    anchor <- do.call(.core_anchor, c(list(data = suff, pars_map = pars_map, n_categories = n_categories, P = P), priors))
+
+    if(!is.null(seed)) set.seed(seed)
+    Sigma_MB <- do.call(.sigma_mb, c(list(at = pars_map, data = X, n_categories = n_categories, P = P,
+                                          mc_draws = mc_draws, mc_gibbs_iter = mc_gibbs_iter), priors))
+    s2 <- diag(Sigma_MB)[-seq_len(n_thresholds)]
+    xi <- .selection_xi(n, crossing)
+
+    list(n = n, P = P, n_categories = n_categories, n_thresholds = n_thresholds,
+         pars_map = pars_map, eta_star = anchor$eta_star, anchor = anchor$anchor,
+         current_scale = anchor$current_scale, Sigma_MB = Sigma_MB, new_scale = t(chol(Sigma_MB)),
+         s2 = s2, xi = xi, tau2_spike = xi * s2, tau2_slab = n * s2,
+         inclusion_prob = inclusion_prob, crossing = crossing,
+         seed = seed, mc_draws = mc_draws, mc_gibbs_iter = mc_gibbs_iter)
+}
+
+# .selection_summary (internal): summary of one chain of a selection sampler. `fit` holds the retained draws
+# [n_keep x n_pars], the sums over the retained iterations of q (probability of inclusion given the interaction),
+# 1 - q and the indicators, the number of switches of each indicator between retained iterations, the number of included
+# edges and the acceptance probability of each retained iteration, the acceptance rate, the step sizes and the runtime.
+# `pip` is the Rao-Blackwellized inclusion probability, `pip_frequency` the plain frequency of the indicator.
+.selection_summary <- function(fit, inclusion_prob = .HYPER$inclusion_prob){
+    draws <- fit$draws
+    n_keep <- nrow(draws)
+    q_sum <- as.vector(fit$q_sum)
+    pip <- q_sum / n_keep
+    # inclusion Bayes factor (posterior odds / prior odds), from both sums so that it stays finite when pip rounds to 1
+    log_bf <- if(inclusion_prob > 0 && inclusion_prob < 1){
+        log(q_sum) - log(as.vector(fit$one_minus_q_sum)) - stats::qlogis(inclusion_prob)
+    } else {
+        rep(NA_real_, length(pip))
+    }
+    list(pip = pip,
+         pip_frequency = as.vector(fit$gamma_sum) / n_keep,
+         log_inclusion_bf = log_bf,
+         median_model = as.integer(pip >= 0.5),
+         switches = as.vector(fit$switches),
+         mean = colMeans(draws),
+         sd = apply(draws, 2, stats::sd),
+         ESS = as.vector(coda::effectiveSize(draws)),
+         n_included = as.vector(fit$n_included),
+         accept_prob = as.vector(fit$accept_prob),
+         acceptance = fit$acceptance,
+         sigma2 = as.vector(fit$sigma2)[length(fit$sigma2)],
+         seconds_elapsed = fit$seconds_elapsed,
+         host = unname(Sys.info()[["nodename"]]),
+         n_keep = n_keep)
+}
