@@ -53,6 +53,10 @@ cpp_rmmh_pseudo_sampler <- function(data, pars, n_categories, proposal_chol, nsi
     .Call(`_dmrfit_cpp_rmmh_pseudo_sampler`, data, pars, n_categories, proposal_chol, nsim, burnin, sigma2, tune_sigma2, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, verbose, progress)
 }
 
+cpp_core_selection_sampler <- function(data, pars, n_categories, pmles, current_scale, new_scale, tau2_spike, tau2_slab, nsim, burnin, adaptive_stage_n_iter = 500L, sigma2 = 1.0, inclusion_prob = 0.5, thresholds_alpha = 0.5, thresholds_beta = 0.5, hold_excluded_iter = 0L, prior_on_eta = FALSE, verbose = FALSE, progress = TRUE) {
+    .Call(`_dmrfit_cpp_core_selection_sampler`, data, pars, n_categories, pmles, current_scale, new_scale, tau2_spike, tau2_slab, nsim, burnin, adaptive_stage_n_iter, sigma2, inclusion_prob, thresholds_alpha, thresholds_beta, hold_excluded_iter, prior_on_eta, verbose, progress)
+}
+
 cpp_gibbs_sampler_omrf <- function(mu, sigma, n_categories, N, P, iter, X_start, save_iter) {
     .Call(`_dmrfit_cpp_gibbs_sampler_omrf`, mu, sigma, n_categories, N, P, iter, X_start, save_iter)
 }
