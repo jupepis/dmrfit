@@ -152,6 +152,46 @@ struct ExactLikelihood {
     }
 };
 
+// Full likelihood approximated by Monte Carlo (DMH): L network samples at the proposed value give both
+// the gradient and the ratio of normalizing constants
+struct DMHLikelihood {
+    arma::mat   data;
+    arma::uvec  n_categories, which_stats, lower_indices;
+    arma::vec   category_stats, obs_stats;
+    arma::uword L, inner_iter, N, P, H, n_pars, n_thresholds;
+    arma::vec   beta_current, beta_proposed;
+
+    DMHLikelihood(const arma::mat &data_, const arma::uvec &n_categories_, arma::uword n_pars_,
+                  arma::uword L_, arma::uword inner_iter_)
+        : data(data_), n_categories(n_categories_), L(L_), inner_iter(inner_iter_), N(data_.n_rows), P(data_.n_cols),
+          H(arma::max(n_categories_ - 1)), n_pars(n_pars_), n_thresholds(arma::accu(n_categories_ - 1)) {
+        sufficient_statistics_omrf(obs_stats, data, n_categories, P, n_thresholds, n_pars, 1.0);
+        lower_indices = arma::trimatl_ind(arma::size(P, P), -1);
+        threshold_stat_index_map(which_stats, category_stats, n_categories, n_thresholds, P);
+    }
+    ApproximateGradient approximate(const arma::vec &beta, const arma::vec &current) {
+        // thresholds_alpha, ... are not used: the prior is not included
+        return compute_approximate_gradient(obs_stats, data, beta, current, n_categories, which_stats, lower_indices,
+                                            category_stats, L, P, N, H, n_pars, n_thresholds, inner_iter,
+                                            0.5, 0.5, 0.0, 2.5, false);
+    }
+    arma::vec start(const arma::vec &beta) {
+        beta_current = beta;
+        return approximate(beta, beta).gradient;
+    }
+    LikelihoodEval propose(const arma::vec &beta) {
+        const ApproximateGradient g = approximate(beta, beta_current);
+        beta_proposed = beta;
+        LikelihoodEval out;
+        out.gradient = g.gradient;
+        out.log_ratio = arma::dot(beta_proposed - beta_current, obs_stats) + g.logZ_ratio;
+        return out;
+    }
+    void accept() {
+        beta_current = beta_proposed;
+    }
+};
+
 // Settings shared by the selection samplers
 struct SelectionSettings {
     arma::uword nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter;
@@ -426,6 +466,44 @@ Rcpp::List cpp_exact_selection_sampler(const arma::mat &data,
     if(X.n_cols != pars.n_elem) Rcpp::stop("X must have one column per parameter.");
 
     ExactLikelihood likelihood(data, n_categories, X);
+    const SelectionSettings settings = {nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter, sigma2, false,
+                                        verbose, progress};
+    const arma::mat no_map;     // no coordinate map: only used with prior_on_eta
+    const arma::vec no_anchor;
+    return selection_loop(likelihood, prior, pars, no_map, no_map, no_anchor, settings);
+}
+
+// DMH sampler with edge selection: Monte Carlo approximation of the full likelihood, spike-and-slab prior of
+// the parameters
+// @param data matrix of size [N x P] with the observed data
+// @param pars vector of size [n_pars] with the initial values, in order [thresholds,interactions]
+// @param n_categories vector of size [P] with the number of categories for each node
+// @param L number of network samples per iteration
+// @param inner_sampler_n_iter number of Gibbs iterations per network sample
+// The other arguments and the returned list are those of cpp_core_selection_sampler
+// [[Rcpp::export]]
+Rcpp::List cpp_dmh_selection_sampler(const arma::mat &data,
+                                const arma::vec &pars,
+                                const arma::uvec &n_categories,
+                                const arma::vec &tau2_spike,
+                                const arma::vec &tau2_slab,
+                                arma::uword nsim,
+                                arma::uword burnin,
+                                arma::uword L = 25000,
+                                arma::uword inner_sampler_n_iter = 5,
+                                arma::uword adaptive_stage_n_iter = 500,
+                                double sigma2 = 1.0,
+                                double inclusion_prob = 0.5,
+                                double thresholds_alpha = 0.5,
+                                double thresholds_beta = 0.5,
+                                arma::uword hold_excluded_iter = 0,
+                                bool verbose = false,
+                                bool progress = true) {
+
+    const SpikeSlabPrior prior = make_spike_slab_prior(n_categories, pars.n_elem, tau2_spike, tau2_slab, inclusion_prob,
+                                                       thresholds_alpha, thresholds_beta);
+
+    DMHLikelihood likelihood(data, n_categories, pars.n_elem, L, inner_sampler_n_iter);
     const SelectionSettings settings = {nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter, sigma2, false,
                                         verbose, progress};
     const arma::mat no_map;     // no coordinate map: only used with prior_on_eta

@@ -61,6 +61,10 @@ cpp_exact_selection_sampler <- function(data, pars, n_categories, X, tau2_spike,
     .Call(`_dmrfit_cpp_exact_selection_sampler`, data, pars, n_categories, X, tau2_spike, tau2_slab, nsim, burnin, adaptive_stage_n_iter, sigma2, inclusion_prob, thresholds_alpha, thresholds_beta, hold_excluded_iter, verbose, progress)
 }
 
+cpp_dmh_selection_sampler <- function(data, pars, n_categories, tau2_spike, tau2_slab, nsim, burnin, L = 25000L, inner_sampler_n_iter = 5L, adaptive_stage_n_iter = 500L, sigma2 = 1.0, inclusion_prob = 0.5, thresholds_alpha = 0.5, thresholds_beta = 0.5, hold_excluded_iter = 0L, verbose = FALSE, progress = TRUE) {
+    .Call(`_dmrfit_cpp_dmh_selection_sampler`, data, pars, n_categories, tau2_spike, tau2_slab, nsim, burnin, L, inner_sampler_n_iter, adaptive_stage_n_iter, sigma2, inclusion_prob, thresholds_alpha, thresholds_beta, hold_excluded_iter, verbose, progress)
+}
+
 cpp_gibbs_sampler_omrf <- function(mu, sigma, n_categories, N, P, iter, X_start, save_iter) {
     .Call(`_dmrfit_cpp_gibbs_sampler_omrf`, mu, sigma, n_categories, N, P, iter, X_start, save_iter)
 }
