@@ -147,6 +147,43 @@ double compute_log_prior(const arma::vec &pars,
                         double interactions_location,
                         double interactions_scale);
 
+// Compute exact gradient and logZ by enumeration of the response patterns (paper-exact.cpp)
+struct ExactGradient {
+    arma::vec   gradient;   // gradient evaluated at 'pars' (length is n_pars)
+    double      logZ;       // logarithm of the normalizing constant evaluated at 'pars'
+};
+
+// Scratch buffers for compute_exact_gradient, sized once (M^P rows) and reused across every
+// call within a single sampler run, instead of each call allocating (and freeing)
+// fresh M^P-length vectors. These buffers are large (tens to low hundreds of MB), so repeated
+// allocation/deallocation of them every iteration is not free; reusing pre-sized memory avoids
+// that churn without changing any of the arithmetic.
+struct ExactGradientWorkspace {
+    arma::fvec pars_f;           // size n_pars
+    arma::fvec scores_f;         // size M^P -- holds X * pars_f (float)
+    arma::vec  probabilities;    // size M^P -- widened + normalized scores (double)
+    arma::fvec probabilities_f;  // size M^P -- downcast of probabilities, for the second matvec
+    arma::fvec grad_contrib_f;   // size n_pars -- holds X.t() * probabilities_f (float)
+
+    ExactGradientWorkspace(arma::uword n_rows, arma::uword n_pars)
+        : pars_f(n_pars), scores_f(n_rows), probabilities(n_rows),
+          probabilities_f(n_rows), grad_contrib_f(n_pars) {}
+};
+
+ExactGradient compute_exact_gradient(const arma::fmat &X,
+                                    const arma::vec &stats,
+                                    const arma::vec &pars,
+                                    arma::uword n_thresholds,
+                                    arma::uword N,
+                                    arma::uword n_pars,
+                                    bool log,
+                                    double thresholds_alpha,
+                                    double thresholds_beta,
+                                    double interactions_location,
+                                    double interactions_scale,
+                                    ExactGradientWorkspace &ws,
+                                    bool include_prior = true); // false: gradient of the log-likelihood only
+
 // Compute approximate gradient and logZ_ratio using Monte Carlo approximation with L samples from the state space (single-data sample approximation)
 struct ApproximateGradient {
     arma::vec   gradient;         // gradient evaluated at 'pars' (length is n_pars)

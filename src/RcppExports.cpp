@@ -351,6 +351,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_exact_selection_sampler
+Rcpp::List cpp_exact_selection_sampler(const arma::mat& data, const arma::vec& pars, const arma::uvec& n_categories, const arma::mat& X, const arma::vec& tau2_spike, const arma::vec& tau2_slab, arma::uword nsim, arma::uword burnin, arma::uword adaptive_stage_n_iter, double sigma2, double inclusion_prob, double thresholds_alpha, double thresholds_beta, arma::uword hold_excluded_iter, bool verbose, bool progress);
+RcppExport SEXP _dmrfit_cpp_exact_selection_sampler(SEXP dataSEXP, SEXP parsSEXP, SEXP n_categoriesSEXP, SEXP XSEXP, SEXP tau2_spikeSEXP, SEXP tau2_slabSEXP, SEXP nsimSEXP, SEXP burninSEXP, SEXP adaptive_stage_n_iterSEXP, SEXP sigma2SEXP, SEXP inclusion_probSEXP, SEXP thresholds_alphaSEXP, SEXP thresholds_betaSEXP, SEXP hold_excluded_iterSEXP, SEXP verboseSEXP, SEXP progressSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type data(dataSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type pars(parsSEXP);
+    Rcpp::traits::input_parameter< const arma::uvec& >::type n_categories(n_categoriesSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type tau2_spike(tau2_spikeSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type tau2_slab(tau2_slabSEXP);
+    Rcpp::traits::input_parameter< arma::uword >::type nsim(nsimSEXP);
+    Rcpp::traits::input_parameter< arma::uword >::type burnin(burninSEXP);
+    Rcpp::traits::input_parameter< arma::uword >::type adaptive_stage_n_iter(adaptive_stage_n_iterSEXP);
+    Rcpp::traits::input_parameter< double >::type sigma2(sigma2SEXP);
+    Rcpp::traits::input_parameter< double >::type inclusion_prob(inclusion_probSEXP);
+    Rcpp::traits::input_parameter< double >::type thresholds_alpha(thresholds_alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type thresholds_beta(thresholds_betaSEXP);
+    Rcpp::traits::input_parameter< arma::uword >::type hold_excluded_iter(hold_excluded_iterSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    Rcpp::traits::input_parameter< bool >::type progress(progressSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_exact_selection_sampler(data, pars, n_categories, X, tau2_spike, tau2_slab, nsim, burnin, adaptive_stage_n_iter, sigma2, inclusion_prob, thresholds_alpha, thresholds_beta, hold_excluded_iter, verbose, progress));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_gibbs_sampler_omrf
 Rcpp::List cpp_gibbs_sampler_omrf(const arma::mat& mu, const arma::mat& sigma, const arma::uvec& n_categories, const arma::uword& N, const arma::uword& P, const arma::uword& iter, Rcpp::Nullable<arma::imat> X_start, bool save_iter);
 RcppExport SEXP _dmrfit_cpp_gibbs_sampler_omrf(SEXP muSEXP, SEXP sigmaSEXP, SEXP n_categoriesSEXP, SEXP NSEXP, SEXP PSEXP, SEXP iterSEXP, SEXP X_startSEXP, SEXP save_iterSEXP) {
@@ -509,6 +535,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_dmrfit_cpp_pseudo_sampler", (DL_FUNC) &_dmrfit_cpp_pseudo_sampler, 13},
     {"_dmrfit_cpp_rmmh_pseudo_sampler", (DL_FUNC) &_dmrfit_cpp_rmmh_pseudo_sampler, 14},
     {"_dmrfit_cpp_core_selection_sampler", (DL_FUNC) &_dmrfit_cpp_core_selection_sampler, 19},
+    {"_dmrfit_cpp_exact_selection_sampler", (DL_FUNC) &_dmrfit_cpp_exact_selection_sampler, 16},
     {"_dmrfit_cpp_gibbs_sampler_omrf", (DL_FUNC) &_dmrfit_cpp_gibbs_sampler_omrf, 8},
     {"_dmrfit_cpp_compute_mc_hessian", (DL_FUNC) &_dmrfit_cpp_compute_mc_hessian, 10},
     {"_dmrfit_cpp_compute_robbins_monro", (DL_FUNC) &_dmrfit_cpp_compute_robbins_monro, 11},

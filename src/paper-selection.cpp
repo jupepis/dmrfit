@@ -113,6 +113,45 @@ struct PseudoLikelihood {
     void accept() { eta_current = eta_proposed; }
 };
 
+// Full likelihood by enumeration of the response patterns; X [patterns x n_pars] holds their sufficient statistics
+struct ExactLikelihood {
+    arma::fmat  X;
+    arma::vec   obs_stats;
+    arma::uword N, n_pars, n_thresholds;
+    ExactGradientWorkspace ws;
+    arma::vec   beta_current, beta_proposed;
+    double      logZ_current, logZ_proposed;
+
+    ExactLikelihood(const arma::mat &data, const arma::uvec &n_categories, const arma::mat &X_)
+        : X(arma::conv_to<arma::fmat>::from(X_)), N(data.n_rows), n_pars(X_.n_cols),
+          n_thresholds(arma::accu(n_categories - 1)), ws(X_.n_rows, X_.n_cols) {
+        sufficient_statistics_omrf(obs_stats, data, n_categories, data.n_cols, n_thresholds, n_pars, 1.0);
+    }
+    ExactGradient exact(const arma::vec &beta) {
+        // thresholds_alpha, ... are not used: the prior is not included
+        return compute_exact_gradient(X, obs_stats, beta, n_thresholds, N, n_pars, true, 0.5, 0.5, 0.0, 2.5, ws, false);
+    }
+    arma::vec start(const arma::vec &beta) {
+        const ExactGradient g = exact(beta);
+        beta_current = beta;
+        logZ_current = g.logZ;
+        return g.gradient;
+    }
+    LikelihoodEval propose(const arma::vec &beta) {
+        const ExactGradient g = exact(beta);
+        beta_proposed = beta;
+        logZ_proposed = g.logZ;
+        LikelihoodEval out;
+        out.gradient = g.gradient;
+        out.log_ratio = arma::dot(beta_proposed - beta_current, obs_stats) + logZ_current - logZ_proposed;
+        return out;
+    }
+    void accept() {
+        beta_current = beta_proposed;
+        logZ_current = logZ_proposed;
+    }
+};
+
 // Settings shared by the selection samplers
 struct SelectionSettings {
     arma::uword nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter;
@@ -356,4 +395,40 @@ Rcpp::List cpp_core_selection_sampler(const arma::mat &data,
     const SelectionSettings settings = {nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter, sigma2, prior_on_eta,
                                         verbose, progress};
     return selection_loop(likelihood, prior, beta_start, Ainv, AinvT, pmles, settings);
+}
+
+// Exact sampler with edge selection: full likelihood by enumeration, spike-and-slab prior of the parameters
+// @param data matrix of size [N x P] with the observed data
+// @param pars vector of size [n_pars] with the initial values, in order [thresholds,interactions]
+// @param n_categories vector of size [P] with the number of categories for each node
+// @param X matrix of size [nperms x n_pars] with the sufficient statistics of all response patterns
+// The other arguments and the returned list are those of cpp_core_selection_sampler
+// [[Rcpp::export]]
+Rcpp::List cpp_exact_selection_sampler(const arma::mat &data,
+                                const arma::vec &pars,
+                                const arma::uvec &n_categories,
+                                const arma::mat &X,
+                                const arma::vec &tau2_spike,
+                                const arma::vec &tau2_slab,
+                                arma::uword nsim,
+                                arma::uword burnin,
+                                arma::uword adaptive_stage_n_iter = 500,
+                                double sigma2 = 1.0,
+                                double inclusion_prob = 0.5,
+                                double thresholds_alpha = 0.5,
+                                double thresholds_beta = 0.5,
+                                arma::uword hold_excluded_iter = 0,
+                                bool verbose = false,
+                                bool progress = true) {
+
+    const SpikeSlabPrior prior = make_spike_slab_prior(n_categories, pars.n_elem, tau2_spike, tau2_slab, inclusion_prob,
+                                                       thresholds_alpha, thresholds_beta);
+    if(X.n_cols != pars.n_elem) Rcpp::stop("X must have one column per parameter.");
+
+    ExactLikelihood likelihood(data, n_categories, X);
+    const SelectionSettings settings = {nsim, burnin, adaptive_stage_n_iter, hold_excluded_iter, sigma2, false,
+                                        verbose, progress};
+    const arma::mat no_map;     // no coordinate map: only used with prior_on_eta
+    const arma::vec no_anchor;
+    return selection_loop(likelihood, prior, pars, no_map, no_map, no_anchor, settings);
 }

@@ -8,30 +8,8 @@
 
 // [[Rcpp::depends(RcppArmadillo, RcppProgress)]]
 
-// Compute exact gradient and logZ
-struct ExactGradient {
-    arma::vec   gradient;   // gradient evaluated at 'pars' (length is n_pars)
-    double      logZ;       // logarithm of the normalizing constant evaluated at 'pars'
-};
-
-// Scratch buffers for compute_exact_gradient, sized once (M^P rows) and reused across every
-// call within a single cpp_exact_sampler() run, instead of each call allocating (and freeing)
-// fresh M^P-length vectors. These buffers are large (tens to low hundreds of MB), so repeated
-// allocation/deallocation of them every iteration is not free; reusing pre-sized memory avoids
-// that churn without changing any of the arithmetic.
-struct ExactGradientWorkspace {
-    arma::fvec pars_f;           // size n_pars
-    arma::fvec scores_f;         // size M^P -- holds X * pars_f (float)
-    arma::vec  probabilities;    // size M^P -- widened + normalized scores (double)
-    arma::fvec probabilities_f;  // size M^P -- downcast of probabilities, for the second matvec
-    arma::fvec grad_contrib_f;   // size n_pars -- holds X.t() * probabilities_f (float)
-
-    ExactGradientWorkspace(arma::uword n_rows, arma::uword n_pars)
-        : pars_f(n_pars), scores_f(n_rows), probabilities(n_rows),
-          probabilities_f(n_rows), grad_contrib_f(n_pars) {}
-};
-
-inline ExactGradient compute_exact_gradient(const arma::fmat &X,
+// Exact gradient and logZ (the structs are declared in paper-utils.h, shared with the selection sampler)
+ExactGradient compute_exact_gradient(const arma::fmat &X,
                                         const arma::vec &stats,
                                         const arma::vec &pars,
                                         arma::uword n_thresholds,
@@ -42,14 +20,19 @@ inline ExactGradient compute_exact_gradient(const arma::fmat &X,
                                         double thresholds_beta,
                                         double interactions_location,
                                         double interactions_scale,
-                                        ExactGradientWorkspace &ws)
+                                        ExactGradientWorkspace &ws,
+                                        bool include_prior)
 {
     ExactGradient out;
     out.gradient.set_size(n_pars);
 
-    // --- Compute gradient of the log-prior ---
-    out.gradient(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
-    out.gradient(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    // --- Compute gradient of the log-prior (include_prior = false: likelihood terms only) ---
+    if (include_prior) {
+        out.gradient(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
+        out.gradient(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    } else {
+        out.gradient.zeros();
+    }
 
     // --- Compute log-sum-exp over all states (numerically stable) ---
     // X is stored in single precision to halve the memory bandwidth of the two matrix-vector
