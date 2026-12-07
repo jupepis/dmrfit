@@ -170,7 +170,7 @@ Rcpp::List selection_loop(Likelihood &likelihood, const SpikeSlabPrior &prior, c
     arma::uvec gamma(K, arma::fill::ones), gamma_previous(K, arma::fill::ones);
     arma::vec tau2 = prior.variances(gamma);
     arma::vec beta_current = beta_start;
-    arma::vec likelihood_gradient = likelihood.start(beta_current);     // cached until a proposal is accepted (this also updates by reference the eta_current of the likelihood)
+    arma::vec likelihood_gradient = likelihood.start(beta_current);     // likelihood gradient, which is cached until a proposal is accepted (start() also sets likelihood.eta_current)
     arma::vec gradient_current = likelihood_gradient + prior_gradient(beta_current, tau2);
     arma::vec q(K), one_minus_q(K);
     sigma2_vec(0) = sigma2;
@@ -199,7 +199,7 @@ Rcpp::List selection_loop(Likelihood &likelihood, const SpikeSlabPrior &prior, c
             else{
                 prior.inclusion(prior_point(beta_current), q, one_minus_q);
                 for(arma::uword k = 0; k < K; k++){
-                    gamma(k) = R::runif(0.0, 1.0) < q(k) ? 1 : 0; // sample the indicators given beta, with the prior inclusion probabilities q
+                    gamma(k) = R::runif(0.0, 1.0) < q(k) ? 1 : 0; // sample the indicators given beta, with the conditional  inclusion probabilities q
                 }
                 if(keep){
                     q_sum += q;
@@ -207,7 +207,7 @@ Rcpp::List selection_loop(Likelihood &likelihood, const SpikeSlabPrior &prior, c
                 }
             }
             tau2 = prior.variances(gamma); // update the prior variances of the interactions under the new structure
-            gradient_current = likelihood_gradient + prior_gradient(beta_current, tau2); // update the gradient under the new structure (so the preconditioner R can adapt to the new structure)
+            gradient_current = likelihood_gradient + prior_gradient(beta_current, tau2); // gradient under the new structure, for the proposal, the acceptance ratio and the adaptation of R
         }
 
         // (2) Proposal given the indicators
