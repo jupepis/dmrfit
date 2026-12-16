@@ -392,8 +392,10 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
 #'   \code{data_set}: E1 run time and run time relative to the reference, E2 ESS per kept iteration (mixing, which does
 #'   not depend on the machine) and per second of the indicators of the uncertain edges, of the interactions and of
 #'   the thresholds, and the relative efficiency (ESS per second over that of the reference) of each of the three
-#'   means, E3 median switch efficiency of the uncertain edges, E4 acceptance rates, E5 the Monte Carlo MSE, the mean
-#'   of se^2 + se_ref^2 over all and over the uncertain edges, the MSE of the PIPs expected from Monte Carlo error
+#'   means, the numbers of uncertain edges whose indicator never changes in the run and in the reference (they have no
+#'   ESS, so the means of the indicators leave them out), E3 median switch efficiency of the uncertain edges, E4
+#'   acceptance rates, E5 the Monte Carlo MSE, the mean of se^2 + se_ref^2 over all and over the uncertain edges, the
+#'   MSE of the PIPs expected from Monte Carlo error
 #'   alone. The relative measures are meaningful only if the run and the reference ran on the same machine:
 #'   \code{same_host} says whether the recorded machine names agree (NA when a summary has none).
 #' @noRd
@@ -413,6 +415,8 @@ paper_edge_summary <- function(fit, seconds_total = fit$seconds_elapsed, n_store
                            same_host = if (is.na(host) || is.na(host_ref)) NA else host == host_ref,
                            ess_gamma_per_iter = ess[["gamma"]] / run$kept_iterations,
                            ess_gamma_min_per_iter = .min_finite(edges$ess_gamma[uncertain]) / run$kept_iterations,
+                           n_uncertain_stuck = sum(uncertain & !is.finite(e$ess_gamma)),
+                           n_uncertain_stuck_ref = sum(uncertain & !is.finite(r$ess_gamma)),
                            ess_theta_per_iter = ess[["theta"]] / run$kept_iterations,
                            ess_threshold_per_iter = ess[["threshold"]] / run$kept_iterations,
                            ess_threshold_min_per_iter = .min_finite(ts$ess) / run$kept_iterations,
