@@ -37,6 +37,12 @@ for (k in names(out)) {
 }
 expect_true(out$adacore$counter_update >= 0)
 
+# --- the adaptation is frozen after burn-in: one step size for all kept iterations (and it did adapt before them)
+for (k in names(out)) {
+    expect_equal(length(unique(as.vector(tail(out[[k]]$sigma2, nsim + 1L)))), 1L, info = k)
+    expect_true(length(unique(as.vector(head(out[[k]]$sigma2, -(nsim + 1L))))) > 1L, info = k)
+}
+
 # --- the same seed gives the same draws (the samplers use R's random number generator)
 set.seed(5)
 expect_identical(run$core()$draws, out$core$draws)

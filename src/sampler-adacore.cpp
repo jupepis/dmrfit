@@ -414,11 +414,12 @@ Rcpp::List cpp_adacore_sampler(const arma::mat &data,
                                                             core_proposed.logZ_ratio, sigma2_R, n_thresholds, n_pars, thresholds_alpha, 
                                                             thresholds_beta, interactions_location, interactions_scale);
 
-        // (4)  Adaptive step for R_n (FisherMALA)
-        fishermala_update_preconditioner(R_n, log_a, core_current.gradient, core_proposed.gradient, I_d, lambda, s, adaptive_stage_n_iter);
-
-        // (5) Adapt and normalize step size sigma2 and sigma2_R (FisherMALA)
-        fishermala_update_step_size(sigma2, sigma2_R, R_n, n_pars,log_a, target_ar, learning_rate);
+        // (4)-(5) Adapt R_n and the step size sigma2 (FisherMALA) during the adaptive stage and burn-in only. Both are
+        // frozen for the kept iterations, so these use a fixed Markov kernel that leaves the target invariant
+        if(s < past_burnin){
+            fishermala_update_preconditioner(R_n, log_a, core_current.gradient, core_proposed.gradient, I_d, lambda, s, adaptive_stage_n_iter);
+            fishermala_update_step_size(sigma2, sigma2_R, R_n, n_pars,log_a, target_ar, learning_rate);
+        }
         // save adaptive sigma2 parameter
         sigma2_vec(s) = sigma2;   
 
