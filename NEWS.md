@@ -9,6 +9,8 @@
   mc_gibbs_iter)`); it replaces the estimate from the observed data, available with `ghw = "sample"`. Standard errors,
   intervals and Bayes factors of `dmrfit()` differ from 0.1.x, and now depend on `seed`.
 * Fits with fewer unique response patterns than parameters no longer fail with "Optimization failed".
+* The Savage-Dickey Bayes factors of `dmrfit()` come from the new CoRe posterior, the one `dmrfit_bayes()` samples by
+  default. The importance sampling proposal is centered at its Laplace approximation.
 * `dmrfit_bayes(method = "adacore")` has been removed. Use `method = "core"`, the default.
 * `dmrfit()` and `dmrfit_bayes()` now stop with an error naming the column(s) when a variable is constant after
   listwise deletion. Before, a constant column terminated the R session. They also stop with a clear message when no

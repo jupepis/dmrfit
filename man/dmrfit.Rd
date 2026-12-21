@@ -34,7 +34,7 @@ dmrfit(
 
 \item{with_prior}{logical, whether to include the prior in the optimization: a Beta-Prime prior on the thresholds and a Cauchy prior on the pairwise interactions. Default is FALSE.}
 
-\item{savage_dickey}{logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate-rescaled pseudo-posterior: the pseudo-posterior rescaled around its mode to the Godambe-Huber-White (GHW) covariance, which corrects the underestimated posterior variability of the pseudo-likelihood. The proposal is a multivariate t with the GHW covariance. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.}
+\item{savage_dickey}{logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate-rescaled (CoRe) pseudo-posterior, the posterior that \code{\link{dmrfit_bayes}} samples by default: the pseudo-likelihood is rescaled around its maximum to the Godambe-Huber-White (GHW) covariance (see \code{ghw}), which corrects its underestimated posterior variability, and the prior is placed on the rescaled parameters. The proposal is a multivariate t around the Laplace approximation of this posterior. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.}
 
 \item{M}{number of draws resampled in the BSIR step (default is 1000). Only used when \code{savage_dickey = TRUE}.}
 
@@ -73,7 +73,8 @@ an object of class \code{dmrfit}, a list including the estimates (\code{argument
 Hessian and GHW covariance of the objective at the estimates (\code{utils}), the matched call
 (\code{call}), the data dimensions (\code{P}, \code{N}, \code{n_categories}), and, with
 \code{savage_dickey = TRUE}, the Savage-Dickey Bayes factors with the importance-sampling effective sample
-size (\code{savage_dickey}).
+size (\code{savage_dickey}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}, see
+\code{\link{dmrfit_bayes}}).
 }
 \description{
 Fits a discrete Markov random field (Ising or ordinal) through the pseudo-likelihood. The estimates

@@ -206,3 +206,31 @@ expect_identical(dmrfit(X, with_prior = TRUE, savage_dickey = TRUE, M = 500, ove
 # --- print and summary
 expect_stdout(print(fit_sd))
 expect_stdout(print(summary(fit_sd)), "Savage-Dickey")
+
+# --- the Savage-Dickey Bayes factors come from the CoRe posterior of dmrfit_bayes(): same anchor, and close Bayes factors
+# (three items and few observations, so that zero lies within the draws)
+X_small <- X[1:60, 1:3]
+quiet_bsir <- function(...) suppressWarnings(dmrfit(X_small, with_prior = TRUE, savage_dickey = TRUE, ...)) # small sample warning
+fit_bsir <- quiet_bsir(M = 2000)
+fit_mcmc <- suppressWarnings(dmrfit_bayes(X_small, nsim = 10000, burnin = 1000, progress = FALSE))
+expect_equal(fit_bsir$anchor, "MPLE")
+expect_true(max(abs(log(fit_bsir$savage_dickey$bf_01) - log(fit_mcmc$savage_dickey$bf_01))) < 0.4)
+expect_true(fit_bsir$savage_dickey$ess > 2000) # out of 20000 proposal draws: the proposal is close to the target
+# ghw = "sample" and a constrained fit with every edge present
+fit_bsir_sample <- quiet_bsir(ghw = "sample")
+expect_true(all(is.finite(fit_bsir_sample$savage_dickey$bf_01)))
+S_all <- matrix(1, 3, 3); diag(S_all) <- 0
+fit_bsir_s <- quiet_bsir(structure = S_all, M = 2000)
+expect_equal(log(fit_bsir_s$savage_dickey$bf_01), log(fit_bsir$savage_dickey$bf_01), tolerance = 0.05)
+
+# without a maximum pseudo-likelihood estimate the rescaling is anchored at the pseudo-posterior mode, with a warning
+A <- as.integer(X$D3 > 1)
+X_sep <- cbind(A = A, B = A * as.integer(X$D6 > 1), C = as.integer(X$D7 > 1))
+warned <- character(0)
+fit_sep <- withCallingHandlers(dmrfit(X_sep, with_prior = TRUE, savage_dickey = TRUE), warning = function(w) {
+    warned <<- c(warned, conditionMessage(w))
+    invokeRestart("muffleWarning")
+})
+expect_true(any(grepl("does not exist or is unstable", warned)))
+expect_equal(fit_sep$anchor, "pseudo-posterior mode")
+expect_true(all(is.finite(fit_sep$savage_dickey$bf_01[c("theta[3,1]", "theta[3,2]")])))
