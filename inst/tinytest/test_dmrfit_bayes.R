@@ -7,6 +7,7 @@ quiet_fit <- function(...) suppressWarnings(dmrfit_bayes(X, nsim = 600, burnin =
 
 # --- argument checks
 expect_error(dmrfit_bayes(X, method = "pseudo"))
+expect_error(dmrfit_bayes(X, method = "adacore"), "was removed in dmrfit 0.2.0")
 expect_error(dmrfit_bayes(X, scale = "other"))
 expect_error(dmrfit_bayes(X, control = list(foo = 1)), "Unknown 'control' settings: foo")
 expect_error(dmrfit_bayes(as.matrix(X) + 0.5), "non-negative integers")
@@ -26,7 +27,7 @@ expect_warning(dmrfit_bayes(X, method = "exact", scale = "mch", nsim = 50, burni
 expect_warning(dmrfit_bayes(X, sigma2 = 2, nsim = 50, burnin = 50, progress = FALSE), "greater than 1.0")
 
 # --- every method and rescaling covariance runs and returns finite draws (parameters by rows)
-fits <- list(core = quiet_fit(), adacore = quiet_fit(method = "adacore"), exact = quiet_fit(method = "exact"),
+fits <- list(core = quiet_fit(), exact = quiet_fit(method = "exact"),
              dmh = quiet_fit(method = "dmh", control = list(dmh_aux = 300)),
              mch = quiet_fit(scale = "mch", control = list(mc_draws = 3000)),
              rm = quiet_fit(scale = "rm", control = list(mc_draws = 3000, rm_iter = 5)))
@@ -41,7 +42,6 @@ expect_equal(fits$core$method, "core")
 expect_equal(fits$core$scale, "ghw")
 expect_equal(fits$rm$scale, "rm")
 expect_true(is.na(fits$exact$scale))
-expect_true(fits$adacore$adacore_updates >= 0)
 
 # --- the progress bar (written to the error stream) is shown by default and not with progress = FALSE
 bar_with <- capture.output(invisible(suppressWarnings(dmrfit_bayes(X, nsim = 600, burnin = 300))), type = "message")

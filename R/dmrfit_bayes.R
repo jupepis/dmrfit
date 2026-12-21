@@ -9,8 +9,7 @@
 #' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
 #' @param parinit initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.
 #' @param method the sampler: \code{"core"} (default) samples the CoRe pseudo-posterior with a fixed rescaling
-#'   matrix; \code{"adacore"} adapts the rescaling matrix during burn-in at the running mean of the draws;
-#'   \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
+#'   matrix; \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
 #'   enumerating all response patterns (only for small networks, see \code{control}); \code{"dmh"} samples the
 #'   posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang, 2010). DMH simulates auxiliary data at every
 #'   iteration and is much slower than the other methods (minutes to hours instead of seconds, depending on the
@@ -72,7 +71,7 @@
 #'
 #' @export
 #'
-dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "exact", "dmh"), scale = c("ghw", "mch", "rm"), nsim = 1e03, burnin = 1e03, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list()) {
+dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"), scale = c("ghw", "mch", "rm"), nsim = 1e03, burnin = 1e03, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list()) {
 
     # save the matched call for print and summary methods
     cl <- match.call()
@@ -87,6 +86,8 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "ex
     set.seed(seed)
 
     # --- Method, scale and tuning settings ---
+    if (identical(method, "adacore"))
+        stop("method = \"adacore\" was removed in dmrfit 0.2.0. Use method = \"core\" (the default).")
     method <- match.arg(method)
     scale_given <- !missing(scale)
     scale <- match.arg(scale)
@@ -195,11 +196,6 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "ex
                                                          sampler_n_iter = ctrl$mc_gibbs_iter, rm_max_iter = ctrl$rm_iter)$hessian))
             new_scale <- t(chol((target_cov + t(target_cov)) / 2))
             do.call(cpp_core_sampler, c(args, list(pmles = mode_pseudo, current_scale = current_scale, new_scale = new_scale)))
-        } else if (method == "adacore") {
-            # AdaCoRe takes the data with the cross-product columns (it recomputes the GHW covariance)
-            args_ada <- args
-            args_ada$data <- data
-            do.call(cpp_adacore_sampler, c(args_ada, list(pmles = mode_pseudo)))
         } else if (method == "exact") {
             patterns <- as.matrix(expand.grid(lapply(n_categories, function(m) 0:(m - 1))))
             X <- cpp_build_permutations_stats(permutations = patterns, n_pars = n_pars, n_thresholds = n_thresholds,
@@ -229,7 +225,6 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "ex
     pmles$seconds_elapsed <- out$seconds_elapsed
     pmles$method <- method
     pmles$scale <- if (method == "core") scale else NA_character_
-    if (!is.null(out$counter_update)) pmles$adacore_updates <- out$counter_update # updates of the rescaling matrix during burn-in
 
     # label the parameter vector
     n_thresholds <- sum(n_categories - 1)
@@ -600,7 +595,8 @@ print.summary.dmrfit_bayes <- function(x, ...) {
 
 #' method_label (internal)
 #' @description Label of the posterior targeted by a dmrfit_bayes fit, for print and summary.
-#' @param method the sampler ("core", "adacore", "exact" or "dmh"; NULL for fits made before the method argument)
+#' @param method the sampler ("core", "exact" or "dmh"; "adacore" for fits of dmrfit 0.1.x; NULL for fits made before
+#'   the method argument)
 #' @param scale the rescaling covariance of method = "core" ("ghw", "mch" or "rm")
 #' @return a character string
 #' @noRd

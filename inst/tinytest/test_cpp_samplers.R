@@ -22,7 +22,6 @@ nsim <- 1500
 args <- list(data = X, pars = mode, n_categories = n_categories, nsim = nsim, burnin = 500, progress = FALSE)
 run <- list(
     core    = function() do.call(dmrfit:::cpp_core_sampler, c(args, list(pmles = mode, current_scale = current_scale, new_scale = new_scale))),
-    adacore = function() do.call(dmrfit:::cpp_adacore_sampler, c(replace(args, "data", list(X_suff)), list(pmles = mode))),
     exact   = function() do.call(dmrfit:::cpp_exact_sampler, c(args, list(X = X_states))),
     dmh     = function() do.call(dmrfit:::cpp_dmh_sampler, c(args, list(L = 300L))),
     pseudo  = function() do.call(dmrfit:::cpp_pseudo_sampler, args)
@@ -35,8 +34,6 @@ for (k in names(out)) {
     expect_true(all(is.finite(out[[k]]$draws)), info = k)
     expect_true(out[[k]]$acceptance > 0 && out[[k]]$acceptance < 1, info = k)
 }
-expect_true(out$adacore$counter_update >= 0)
-
 # --- the adaptation is frozen after burn-in: one step size for all kept iterations (and it did adapt before them)
 for (k in names(out)) {
     expect_equal(length(unique(as.vector(tail(out[[k]]$sigma2, nsim + 1L)))), 1L, info = k)

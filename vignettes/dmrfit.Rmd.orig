@@ -296,7 +296,6 @@ residual gap grows for small $n$ relative to the number of parameters (Arena and
 `dmrfit_bayes()` are the following.
 
 - `method = "core"` (default): the coordinate-rescaled pseudo-posterior, as fast as sampling the pseudo-posterior.
-- `method = "adacore"`: adapts the rescaling during burn-in, at the running mean of the draws.
 - `method = "exact"`: the posterior based on the full likelihood, by enumeration, only for small networks (up to
   `control$max_states` response patterns).
 - `method = "dmh"`: the posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang,

@@ -1,5 +1,6 @@
 # dmrfit (development version)
 
+* `dmrfit_bayes(method = "adacore")` has been removed. Use `method = "core"`, the default.
 * `dmrfit()` and `dmrfit_bayes()` now stop with an error naming the column(s) when a variable is constant after
   listwise deletion. Before, a constant column terminated the R session. They also stop with a clear message when no
   rows are left after listwise deletion.

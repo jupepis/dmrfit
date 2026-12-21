@@ -7,7 +7,7 @@
 dmrfit_bayes(
   data,
   parinit = NULL,
-  method = c("core", "adacore", "exact", "dmh"),
+  method = c("core", "exact", "dmh"),
   scale = c("ghw", "mch", "rm"),
   nsim = 1000,
   burnin = 1000,
@@ -28,8 +28,7 @@ dmrfit_bayes(
 \item{parinit}{initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.}
 
 \item{method}{the sampler: \code{"core"} (default) samples the CoRe pseudo-posterior with a fixed rescaling
-matrix; \code{"adacore"} adapts the rescaling matrix during burn-in at the running mean of the draws;
-\code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
+matrix; \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
 enumerating all response patterns (only for small networks, see \code{control}); \code{"dmh"} samples the
 posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang, 2010). DMH simulates auxiliary data at every
 iteration and is much slower than the other methods (minutes to hours instead of seconds, depending on the
