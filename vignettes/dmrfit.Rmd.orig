@@ -300,10 +300,6 @@ residual gap grows for small $n$ relative to the number of parameters (Arena and
   `control$max_states` response patterns).
 - `method = "dmh"`: the posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang,
   2010), for any network size, but much slower: a reference rather than a routine choice.
-- `scale`, for `method = "core"`: the covariance the pseudo-posterior is rescaled to, the GHW covariance (`"ghw"`,
-  default), or the inverse of a Monte Carlo estimate of the negative Hessian of the full log-posterior, at the
-  pseudo-posterior mode (`"mch"`) or at the Robbins-Monro estimate of the full-posterior mode (`"rm"`). The last two
-  simulate data from the model and are slower.
 
 ## References
 

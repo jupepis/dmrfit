@@ -8,13 +8,23 @@
 
 // [[Rcpp::depends(RcppArmadillo, RcppProgress)]]
 
+// Gradient of the log prior at beta (beta-prime on thresholds, cauchy on interactions)
+static arma::vec core_prior_gradient(const arma::vec &beta, arma::uword n_thresholds, arma::uword n_pars,
+                                     double thresholds_alpha, double thresholds_beta,
+                                     double interactions_location, double interactions_scale) {
+    return arma::join_cols(
+        log_beta_prime_first_derivative(beta(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta),
+        log_dcauchy_first_derivative(beta(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale));
+}
+
 // CoRe posterior sampler
+// Target: pseudo-likelihood at eta(beta) = pmles + A^{-1} (beta - pmles), A = new_scale * current_scale, times the prior on beta
 // @param data matrix of size [N x P] with the observed data
-// @param pars vector of size [n_pars] with the initial values of the parameters, in order [thresholds,interactions]
+// @param pars vector of size [n_pars] with the initial values of eta, in order [thresholds,interactions] (mapped to beta)
 // @param n_categories vector of size [P] with the number of categories for each node
-// @param pmles Pseudo-maximum likelihood estimates (pmles) 
-// @param current_scale cholesky of variance and covariance matrix of pseudo-likelihood calculate ad the 'pmles' 
-// @param new_scale transposed cholesky of inverse variance and covariance matrix - MC-hessian, Godambe-Huber-White or Robbins-Monro's
+// @param pmles anchor eta* of the map: the maximum pseudo-likelihood estimate, computed without the prior
+// @param current_scale upper Cholesky factor L' of the negative Hessian L L' of the log pseudo-likelihood at the anchor (no prior)
+// @param new_scale lower Cholesky factor Gamma of the target covariance Sigma = Gamma Gamma' (likelihood only)
 // @param nsim number of iterations after burnin
 // @param burnin number of burnin iterations
 // @param adaptive_stage_n_iter number of iterations for the initial adaptive stage (simple MALA)
@@ -106,12 +116,14 @@ Rcpp::List cpp_core_sampler(const arma::mat &data,
     arma::uvec category_offsets;
     category_offset_map(category_offsets, n_categories, P);
 
-    // --- Calculate pseudo gradient and normalizing constant at current parameters, then trasnform to CoRe space gradient ---
+    // --- Calculate the gradient (likelihood in eta, transformed to CoRe space, plus prior at beta) at current parameters ---
     PseudoGradient core_current = compute_pseudo_gradient(obs_stats, unique_data, frequency, eta_current, eta_current, 
                                                             n_categories, which_stats, lower_indices, category_offsets, P, N_unique, H, 
                                                             n_pars, n_thresholds, thresholds_alpha, thresholds_beta, 
-                                                            interactions_location, interactions_scale);
-    core_current.gradient = AinvT * core_current.gradient; // transform to CoRe space gradient
+                                                            interactions_location, interactions_scale, false);
+    core_current.gradient = AinvT * core_current.gradient
+                            + core_prior_gradient(beta_current, n_thresholds, n_pars, thresholds_alpha, thresholds_beta,
+                                                  interactions_location, interactions_scale);
 
     // --- Start timer for the chain ---
     arma::wall_clock timer_chain;
@@ -139,8 +151,10 @@ Rcpp::List cpp_core_sampler(const arma::mat &data,
         PseudoGradient core_proposed = compute_pseudo_gradient(obs_stats, unique_data, frequency, eta_proposed, eta_current,
                                                                 n_categories, which_stats, lower_indices, category_offsets, P, N_unique, H, 
                                                                 n_pars, n_thresholds, thresholds_alpha, thresholds_beta, 
-                                                                interactions_location, interactions_scale);
-        core_proposed.gradient = AinvT * core_proposed.gradient; // transform to CoRe space gradient
+                                                                interactions_location, interactions_scale, false);
+        core_proposed.gradient = AinvT * core_proposed.gradient
+                                 + core_prior_gradient(beta_proposed, n_thresholds, n_pars, thresholds_alpha, thresholds_beta,
+                                                       interactions_location, interactions_scale);
 
         // (3) Compute acceptance ratio
         double log_a = fishermala_core_log_acceptance_ratio(beta_current, beta_proposed, eta_current, eta_proposed, 

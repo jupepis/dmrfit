@@ -89,3 +89,47 @@
              call. = FALSE)
     return(invisible(NULL))
 }
+
+
+#' core_scales (internal)
+#' @description Anchor and rescaling factors of the coordinate-rescaled (CoRe) pseudo-posterior, whose target is the
+#'   pseudo-likelihood at eta(beta) = eta_star + A^-1 (beta - eta_star), A = new_scale %*% current_scale, times the prior
+#'   on beta. Both factors use the likelihood only. The anchor eta_star is the maximum pseudo-likelihood estimate,
+#'   computed without the prior from the pseudo-posterior mode. When it does not exist (optimizer error, non-finite
+#'   values or values larger than 20 in absolute value) the pseudo-posterior mode is used instead, with a warning.
+#' @param data data matrix with the responses and the cross-product columns, as passed to cpp_optimize()
+#' @param mode pseudo-posterior mode, where the Godambe-Huber-White (GHW) covariance is evaluated
+#' @return a list with eta_star, anchor ("MPLE" or "pseudo-posterior mode"), current_scale (upper Cholesky factor of the
+#'   negative Hessian of the log pseudo-likelihood at eta_star) and new_scale (lower Cholesky factor of the GHW
+#'   covariance)
+#' @noRd
+.core_scales <- function(data, mode, n_categories, P, ncores, thresholds_alpha, thresholds_beta, interactions_location,
+                         interactions_scale) {
+    deriv <- function(pars) {
+        dmrf_deriv(pars = pars, data = data, P = P, n_categories = n_categories, with_prior = FALSE, ncores = ncores,
+                   thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                   interactions_location = interactions_location, interactions_scale = interactions_scale)
+    }
+
+    # --- Anchor: the maximum pseudo-likelihood estimate ---
+    eta_star <- suppressWarnings(tryCatch(as.vector(
+        cpp_optimize(data = data, parinit = mode, n_categories = n_categories, P = P,
+                     f_term = sqrt(.Machine$double.eps), m_term = sqrt(.Machine$double.eps), n_iter_max = 100,
+                     rinit = 1.0, rmax = 10.0, with_prior = FALSE, epsilon = 1e-06, ncores = ncores,
+                     thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                     interactions_location = interactions_location, interactions_scale = interactions_scale)$argument),
+        error = function(e) NULL))
+    anchor <- "MPLE"
+    if (is.null(eta_star) || any(!is.finite(eta_star)) || max(abs(eta_star)) > 20) {
+        warning("The maximum pseudo-likelihood estimate without the prior does not exist or is unstable for these data ",
+                "(for example, when a combination of categories is never observed). The rescaling is anchored at the ",
+                "pseudo-posterior mode instead.", call. = FALSE)
+        eta_star <- mode
+        anchor <- "pseudo-posterior mode"
+    }
+
+    # --- Current scale from the curvature at the anchor, new scale from the GHW covariance at the mode ---
+    Sigma <- deriv(mode)$HW
+    list(eta_star = eta_star, anchor = anchor, current_scale = chol(deriv(eta_star)$hessian),
+         new_scale = t(chol((Sigma + t(Sigma)) / 2)))
+}

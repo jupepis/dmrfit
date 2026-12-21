@@ -13,15 +13,17 @@ fit <- dmrfit:::cpp_optimize(data = X_suff, parinit = rep(0, n_pars), n_categori
                              rinit = 1, rmax = 10, with_prior = TRUE, epsilon = 1e-06, ncores = 1L, thresholds_alpha = 0.5,
                              thresholds_beta = 0.5, interactions_location = 0, interactions_scale = 2.5)
 mode <- as.vector(fit$argument)
-current_scale <- chol(fit$utils$hessian)
-new_scale <- t(chol(fit$utils$HW))
+# anchor and likelihood-only rescaling factors of the CoRe target
+core <- dmrfit:::.core_scales(data = X_suff, mode = mode, n_categories = n_categories, P = P, ncores = 1L,
+                              thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0,
+                              interactions_scale = 2.5)
 patterns <- as.matrix(expand.grid(lapply(n_categories, function(m) 0:(m - 1))))
 X_states <- dmrfit:::cpp_build_permutations_stats(permutations = patterns, n_pars = n_pars, n_thresholds = n_thresholds,
                                                   n_categories = n_categories)
 nsim <- 1500
 args <- list(data = X, pars = mode, n_categories = n_categories, nsim = nsim, burnin = 500, progress = FALSE)
 run <- list(
-    core    = function() do.call(dmrfit:::cpp_core_sampler, c(args, list(pmles = mode, current_scale = current_scale, new_scale = new_scale))),
+    core    = function() do.call(dmrfit:::cpp_core_sampler, c(args, list(pmles = core$eta_star, current_scale = core$current_scale, new_scale = core$new_scale))),
     exact   = function() do.call(dmrfit:::cpp_exact_sampler, c(args, list(X = X_states))),
     dmh     = function() do.call(dmrfit:::cpp_dmh_sampler, c(args, list(L = 300L))),
     pseudo  = function() do.call(dmrfit:::cpp_pseudo_sampler, args)
@@ -44,11 +46,17 @@ for (k in names(out)) {
 set.seed(5)
 expect_identical(run$core()$draws, out$core$draws)
 
+# --- with the identity map (pmles = 0, A = I) the CoRe target is the pseudo-posterior: same draws for the same seed
+identity_core <- function() do.call(dmrfit:::cpp_core_sampler, c(args, list(pmles = rep(0, n_pars),
+                                    current_scale = diag(n_pars), new_scale = diag(n_pars))))
+set.seed(5)
+expect_equal(identity_core()$draws, out$pseudo$draws)
+
 # --- CoRe targets the GHW covariance; the pseudo-posterior is narrower (the deficit CoRe corrects)
 sd_core <- apply(out$core$draws, 2, sd)
 sd_pseudo <- apply(out$pseudo$draws, 2, sd)
-expect_true(abs(median(sd_core / sqrt(diag(fit$utils$HW))) - 1) < 0.2)
+expect_true(abs(median(sd_core / sqrt(rowSums(core$new_scale^2))) - 1) < 0.2)
 expect_true(median(sd_pseudo / sd_core) < 0.95)
 
-# --- the exact posterior and CoRe agree in location (both centred close to the pseudo-posterior mode)
+# --- the exact posterior and CoRe agree in location
 expect_true(median(abs(colMeans(out$core$draws) - colMeans(out$exact$draws)) / apply(out$exact$draws, 2, sd)) < 0.3)

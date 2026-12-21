@@ -1,5 +1,9 @@
 # dmrfit (development version)
 
+* `dmrfit_bayes(method = "core")` now targets the coordinate-rescaled pseudo-posterior of the revised paper: only the
+  pseudo-likelihood is rescaled, around the maximum pseudo-likelihood estimate, and the prior is placed on the
+  rescaled parameters. Before, the whole pseudo-posterior was rescaled around its mode. Draws differ from 0.1.x.
+* The `scale` argument of `dmrfit_bayes()` has been removed, together with `"mch"` and `"rm"`.
 * `dmrfit_bayes(method = "adacore")` has been removed. Use `method = "core"`, the default.
 * `dmrfit()` and `dmrfit_bayes()` now stop with an error naming the column(s) when a variable is constant after
   listwise deletion. Before, a constant column terminated the R session. They also stop with a clear message when no
