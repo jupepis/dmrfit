@@ -16,8 +16,10 @@ FisherMALA
 Flegal
 Fruchterman
 GHW
+Geys
 Godambe
 Haslbeck
+Hessians
 Ising
 Langevin
 Liang
@@ -28,6 +30,7 @@ MRF
 Marsman
 McNally
 Millner
+Molenberghs
 Monro
 Nocedal
 OMRF
@@ -35,6 +38,7 @@ ORCID
 OpenMP
 PLOS
 Physik
+Pseudolikelihood
 Psychometrika
 Quispe
 Reingold
@@ -51,6 +55,7 @@ Statistica
 Titsias
 Vallejos
 Varin
+Wself
 Zeitschrift
 al
 anhedonia
@@ -75,6 +80,7 @@ listwise
 mathbf
 nd
 neq
+preconditioner
 preprint
 propto
 psy

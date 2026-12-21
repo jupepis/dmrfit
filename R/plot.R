@@ -96,7 +96,7 @@
 #' plot(fit, type = "bf")
 #'
 #' # trace and density of the posterior draws
-#' fit_bayes <- dmrfit_bayes(rads2[, items], nsim = 500, burnin = 300, progress = FALSE)
+#' fit_bayes <- dmrfit_bayes(rads2[, items], progress = FALSE)
 #' plot(fit_bayes, type = "trace")
 #' plot(fit_bayes, type = "density", pars = c("theta[2,1]", "mu[1,1]"))
 #'

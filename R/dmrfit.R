@@ -3,14 +3,14 @@
 #' @description Fits a discrete Markov random field (Ising or ordinal) through the pseudo-likelihood. The estimates
 #' maximize the pseudo-likelihood, or the pseudo-posterior with \code{with_prior = TRUE}, and are obtained with a
 #' trust region algorithm; the standard errors come from the Godambe-Huber-White (GHW, or sandwich) estimator. Optionally, Savage-Dickey
-#' Bayes factors are computed for each pairwise interaction from the coordinate-rescaled pseudo-posterior (Arena and
+#' Bayes factors are computed for each pairwise interaction from the coordinate rescaling (CoRe) posterior (Arena and
 #' Marsman, 2026).
 #'
-#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
+#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
 #' @param parinit initial parameter values for the optimization, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.
 #' @param structure network structure, a P x P symmetric matrix with 1 for an edge and 0 for no edge. If NULL (default), the network is fully connected.
 #' @param with_prior logical, whether to include the prior in the optimization: a Beta-Prime prior on the thresholds and a Cauchy prior on the pairwise interactions. Default is FALSE.
-#' @param savage_dickey logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate-rescaled pseudo-posterior: the pseudo-posterior rescaled around its mode to the Godambe-Huber-White (GHW) covariance, which corrects the underestimated posterior variability of the pseudo-likelihood. The proposal is a multivariate t with the GHW covariance. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.
+#' @param savage_dickey logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate rescaling (CoRe) posterior, the one \code{\link{dmrfit_bayes}} samples by default: the pseudo-likelihood is rescaled around its maximum to the Godambe-Huber-White (GHW) covariance (see \code{ghw}), which corrects its underestimated posterior variability, and the prior is placed on the rescaled parameters. The proposal is a multivariate t around the Laplace approximation of this posterior. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.
 #' @param M number of draws resampled in the BSIR step (default is 1000). Only used when \code{savage_dickey = TRUE}.
 #' @param oversampling multiplier for the number of proposal draws in the BSIR step (default is 10). The total number of proposal draws is \code{M * oversampling}. Only used when \code{savage_dickey = TRUE}.
 #' @param ncores number of cores used to compute the gradient, Hessian and pseudo-likelihood in parallel. It is capped at the number of available cores minus one, and has no effect when the package was built without OpenMP support. Default is 1.
@@ -27,7 +27,9 @@
 #' @param level confidence level of the intervals (default is 0.95): the Wald intervals printed by \code{summary()}
 #'   and the likelihood-ratio intervals, so that both are at the same level. It is also the default level of
 #'   \code{confint()}.
-#' @param seed random seed for reproducibility of the BSIR step (default is 123). The caller's random number stream is restored on exit. Only used when \code{savage_dickey = TRUE}.
+#' @param seed random seed for reproducibility of the simulations of \code{ghw = "model"} and of the BSIR step (default is 123). The caller's random number stream is restored on exit.
+#' @param ghw estimator of the Godambe-Huber-White (GHW) covariance behind the standard errors, intervals and Bayes factors: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted at the estimates, estimated from simulated observations (see \code{control}); \code{"sample"} takes them from the observed data, and needs more unique response patterns than free parameters.
+#' @param control a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations (more than the number of free parameters), each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.
 #'
 #' @details The likelihood-ratio interval of a parameter \eqn{\theta_k} is based on its profile pseudo-likelihood:
 #' for each value of \eqn{\theta_k}, the other parameters are set to the values that maximize the pseudo-likelihood
@@ -47,7 +49,8 @@
 #'   Hessian and GHW covariance of the objective at the estimates (\code{utils}), the matched call
 #'   (\code{call}), the data dimensions (\code{P}, \code{N}, \code{n_categories}), and, with
 #'   \code{savage_dickey = TRUE}, the Savage-Dickey Bayes factors with the importance-sampling effective sample
-#'   size (\code{savage_dickey}).
+#'   size (\code{savage_dickey}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}, see
+#'   \code{\link{dmrfit_bayes}}).
 #'
 #' @references Arena, G. and Marsman, M. (2026). Bayesian inference for discrete Markov random fields through
 #' coordinate rescaling. arXiv preprint. \doi{10.48550/arXiv.2601.17205}
@@ -86,7 +89,7 @@
 #'
 #' @export
 #'
-dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, savage_dickey = FALSE, M = 1000, oversampling = 10, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, proposal_df = 5, lrt_intervals = FALSE, level = 0.95, seed = 123) {
+dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, savage_dickey = FALSE, M = 1000, oversampling = 10, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, proposal_df = 5, lrt_intervals = FALSE, level = 0.95, seed = 123, ghw = c("model", "sample"), control = list()) {
 
     # save the matched call for print and summary methods
     cl <- match.call()
@@ -102,8 +105,15 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     if (savage_dickey && !with_prior)
         stop("savage_dickey = TRUE requires with_prior = TRUE.")
     
-    # --- Random seed for the BSIR step (the caller's random state is restored on exit) ---
-    if(savage_dickey){
+    # --- Covariance estimator and its settings ---
+    ghw <- match.arg(ghw)
+    ctrl <- list(mc_draws = 1e5, mc_gibbs_iter = 5)
+    unknown <- setdiff(names(control), names(ctrl))
+    if (length(unknown)) stop("Unknown 'control' settings: ", paste(unknown, collapse = ", "), ".")
+    ctrl[names(control)] <- control
+
+    # --- Random seed for the simulations and the BSIR step (the caller's random state is restored on exit) ---
+    if(savage_dickey || ghw == "model"){
         had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
         if (had_seed) old_seed <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
         on.exit({
@@ -115,10 +125,8 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
 
     # processing input arguments
 
-    # check if data is a matrix, if not convert it to a matrix
-    if(!is.matrix(data)) {
-        data <- as.matrix(data)
-    }
+    # check that the variables are numeric and convert data to a matrix if necessary
+    data <- .as_numeric_matrix(data)
 
      # remove NAs from data if any exist
     data <- data[!is.na(rowSums(data)), , drop = FALSE]
@@ -127,6 +135,9 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     if(any(data < 0) || any(data != floor(data))) {
         stop("All values in data must be non-negative integers.")
     }
+
+    # check that rows are left and that every variable has at least two observed categories
+    .check_categories(data)
 
     # rescale the data to the range of 0 to m-1 if necessary
     for(i in 1:ncol(data)) {
@@ -165,12 +176,11 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     # number of cores: the value given by the user, capped at the number of available cores minus one
     ncores <- max(1L, min(as.integer(ncores), parallel::detectCores() - 1L), na.rm = TRUE)
 
+    n_free <- if (is.null(structure)) n_pars else n_thresholds + sum(structure[lower.tri(structure)] == 1)
+    if (ghw == "sample") .check_sample_ghw(data, P, n_free) else .check_mc_draws(ctrl$mc_draws, n_free)
+
     # cross-product terms for the pairwise associations
-    cross_product_stats <- t(apply(data,1,function(x) {
-        S <- x%*%t(x)
-        S[lower.tri(S,diag=FALSE)]
-    }))
-    data <- cbind(data, 2.0 * cross_product_stats)
+    data <- cbind(data, 2.0 * .cross_products(data))
 
     if(is.null(structure)) {
         pmles <- suppressWarnings(tryCatch(expr = cpp_optimize(data = data, parinit = parinit, n_categories =  n_categories, P = P, f_term = sqrt(.Machine$double.eps), m_term = sqrt(.Machine$double.eps), n_iter_max = 100, rinit = 1.0, rmax = 10.0, with_prior = with_prior, epsilon = 1e-06, ncores = ncores, thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta, interactions_location = interactions_location, interactions_scale = interactions_scale), error = function(e) {NULL}))
@@ -195,6 +205,7 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     pmles$structure <- structure
     pmles$ncores <- ncores
     pmles$level <- level # level of the Wald and likelihood-ratio intervals
+    pmles$ghw <- ghw
 
     # label the parameter vector
     n_thresholds <- sum(n_categories - 1)
@@ -209,23 +220,42 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     # free parameters: all thresholds, and the interactions present in the structure
     free_idx <- if (is.null(structure)) seq_len(n_pars) else which(c(rep(TRUE, n_thresholds), structure[lower.tri(structure)] == 1))
 
-    # --- GHW covariance of a constrained fit: from the free parameters only (the absent edges are not estimated),
-    # with the same construction as dmrf_deriv(): the GHW covariance of the pseudo-likelihood, H^-1 J H^-1, and with a prior
-    # the inverse of its inverse plus the prior precision ---
-    if (!is.null(structure)) {
+    # --- GHW covariance: dmrf_deriv() returns the sample-based one. The model-based one, and the sample-based one of a
+    # constrained fit, are built here from the free parameters only (the absent edges are not estimated): H^-1 J H^-1 of the
+    # pseudo-likelihood (Sigma_lik, also the target covariance of the Bayes factors), and with a prior the inverse of its
+    # inverse plus the prior precision ---
+    Sigma_lik <- NULL
+    if (ghw == "model" || !is.null(structure) || savage_dickey) {
         lik <- if (with_prior) {
             dmrf_deriv(pars = pmles$argument, data = data, P = P, n_categories = n_categories, with_prior = FALSE,
                        ncores = ncores, thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
                        interactions_location = interactions_location, interactions_scale = interactions_scale)
         } else pmles$utils
-        H_free_inv <- solve(lik$hessian[free_idx, free_idx, drop = FALSE])
-        HW_free <- H_free_inv %*% lik$FisherInfo[free_idx, free_idx, drop = FALSE] %*% H_free_inv
-        if (with_prior) {
+        ghw_failed <- function(e) {
+            warning("The GHW covariance could not be computed: ", conditionMessage(e), " The standard errors are NA.",
+                    call. = FALSE)
+            NULL
+        }
+        Sigma_lik <- tryCatch({
+            V <- if (ghw == "model") {
+                .sigma_mb(at = pmles$argument, data = data, n_categories = n_categories, P = P, free_idx = free_idx,
+                          mc_draws = ctrl$mc_draws, mc_gibbs_iter = ctrl$mc_gibbs_iter, ncores = ncores)
+            } else {
+                H_free_inv <- solve(lik$hessian[free_idx, free_idx, drop = FALSE])
+                H_free_inv %*% lik$FisherInfo[free_idx, free_idx, drop = FALSE] %*% H_free_inv
+            }
+            (V + t(V)) / 2
+        }, error = ghw_failed)
+        HW_free <- Sigma_lik
+        if (with_prior && !is.null(Sigma_lik)) {
             prior_precision <- (pmles$utils$hessian - lik$hessian)[free_idx, free_idx, drop = FALSE] # diagonal
-            HW_free <- solve(solve(HW_free) + prior_precision)
+            HW_free <- tryCatch({
+                V <- solve(solve(Sigma_lik) + prior_precision)
+                (V + t(V)) / 2
+            }, error = ghw_failed)
         }
         HW <- matrix(0, n_pars, n_pars)
-        HW[free_idx, free_idx] <- HW_free
+        HW[free_idx, free_idx] <- if (is.null(HW_free)) NA_real_ else HW_free
         pmles$utils$HW <- HW
     }
 
@@ -252,20 +282,15 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     }
 
     # --- Savage-Dickey via BSIR ---
-    if(savage_dickey){
+    if(savage_dickey && is.null(Sigma_lik)){
+        warning("Savage-Dickey: no Bayes factors without the GHW covariance.")
+    } else if(savage_dickey){
 
         pars <- pmles$argument
-        Sigma <- pmles$utils$HW
-        se <- sqrt(diag(Sigma))
+        se <- sqrt(diag(pmles$utils$HW))
 
-        # identify free parameters (all thresholds + interactions where structure == 1)
-        if(!is.null(structure)){
-            free_inter <- structure[lower.tri(structure, diag = FALSE)] == 1
-            free_idx <- c(1:n_pars)[c(rep(TRUE, n_thresholds), free_inter)]
-        } else {
-            free_inter <- rep(TRUE, n_interactions)
-            free_idx <- seq_len(n_pars)
-        }
+        # free interactions (those where structure == 1)
+        free_inter <- if(is.null(structure)) rep(TRUE, n_interactions) else structure[lower.tri(structure, diag = FALSE)] == 1
         n_pars_free <- length(free_idx)
 
         if (M <= n_pars_free)
@@ -274,61 +299,63 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
         inter_idx <- (n_thresholds + 1):n_pars
         free_inter_idx <- inter_idx[free_inter]
 
-        # proposal only over free parameters (this is necessary if there are fixed interaction parameters = 0)
-        pars_free  <- pars[free_idx]
-        Sigma_free <- Sigma[free_idx, free_idx, drop = FALSE]
+        # --- Target: the CoRe posterior of dmrfit_bayes() ---
+        # pseudo-likelihood at eta(beta) = eta_star + A^-1 (beta - eta_star), A = new_scale %*% current_scale, times the
+        # prior on beta, over the free parameters
+        core <- .core_scales(data = data, mode = as.vector(pars), n_categories = n_categories, P = P, ncores = ncores,
+                             thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                             interactions_location = interactions_location, interactions_scale = interactions_scale,
+                             free_idx = free_idx, Sigma = Sigma_lik)
+        pmles$anchor <- core$anchor
+
+        # --- Proposal: multivariate t around the Laplace approximation of the target ---
+        laplace <- .core_laplace(core = core, data = data, n_categories = n_categories, P = P, ncores = ncores,
+                                 thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
+                                 interactions_location = interactions_location, interactions_scale = interactions_scale,
+                                 free_idx = free_idx)
 
         # draw M samples from proposal
         M_importance <- M * oversampling
-        Z <- cpp_mvnrnd_arma(mu = rep(0, n_pars_free), Sigma = Sigma_free, n = M_importance)
+        Z <- cpp_mvnrnd_arma(mu = rep(0, n_pars_free), Sigma = laplace$covariance, n = M_importance)
         V <- rchisq(n = M_importance, df = proposal_df)
         samples_free <- sweep(Z, 2, sqrt(proposal_df/V), "*")
-        samples_free <- sweep(samples_free, 1, pars_free, "+")  # n_pars_free x M_importance
+        samples_free <- sweep(samples_free, 1, laplace$mean, "+")  # n_pars_free x M_importance
 
         # reconstruct full parameter vectors (fixed params stay at 0)
         samples <- matrix(0, n_pars, M_importance)
         samples[free_idx, ] <- samples_free
 
         # log-density of the proposal at each sample (multivariate t, free subspace)
-        L <- chol(Sigma_free)
+        L <- chol(laplace$covariance)
         log_det_Sigma <- 2 * sum(log(diag(L)))
-        diff_mat <- sweep(samples_free, 1, pars_free, check.margin = FALSE)
+        diff_mat <- sweep(samples_free, 1, laplace$mean, check.margin = FALSE)
         solve_L <- backsolve(L, diff_mat, transpose = TRUE)
         mahal <- colSums(solve_L^2)
         log_q <- lgamma((proposal_df + n_pars_free)/2) - lgamma(proposal_df/2) - (n_pars_free/2) * log(proposal_df*pi) - 0.5*log_det_Sigma - ((proposal_df + n_pars_free)/2) * log(1 + mahal/proposal_df)
 
-        # --- Target: the coordinate-rescaled (CoRe) pseudo-posterior ---
-        # Its covariance is the GHW covariance Sigma (the covariance of the proposal). Each proposal draw beta is
-        # mapped back to the pseudo-posterior scale,
-        # eta = A^{-1} (beta - pars) + pars with A^{-1} = R^{-1} L^{-T} (R'R = H, the curvature of the negative log
-        # pseudo-posterior at the mode; L'L = Sigma), and the pseudo-posterior is evaluated there. The Jacobian of the
-        # map is constant and cancels when the weights are normalized. Proposal and target thus share the same scale and
-        # the weights only correct for the differences in shape (a proposal with the GHW covariance against the
-        # pseudo-posterior itself is too wide in every direction, and its weights degenerate as the dimension grows).
-        H <- pmles$utils$hessian
-        H_free <- if (nrow(H) == n_pars) H[free_idx, free_idx, drop = FALSE] else H
-        R_H <- chol((H_free + t(H_free)) / 2)
-        eta_free <- backsolve(R_H, solve_L) + pars_free # solve_L = L^{-T} (beta - pars), computed for log_q above
+        # --- Log target at the draws: pseudo-likelihood at the mapped draws (all at once, over the unique response
+        # patterns) plus the log prior at the draws. The Jacobian of the map is constant and cancels in the weights ---
+        anchor_free <- core$eta_star[free_idx]
         eta <- matrix(0, n_pars, M_importance)
-        eta[free_idx, ] <- eta_free
+        eta[free_idx, ] <- anchor_free + backsolve(core$current_scale, forwardsolve(core$new_scale, samples_free - anchor_free))
 
-        # --- Log pseudo-posterior at the mapped draws (all draws at once, over the unique response patterns) ---
         log_target <- -cpp_npseudologlik_draws(
             pars_draws = eta,
             data = data[, 1:P, drop = FALSE],
             n_categories = n_categories,
-            with_prior = TRUE,
+            with_prior = FALSE,
             thresholds_alpha = thresholds_alpha,
             thresholds_beta = thresholds_beta,
             interactions_location = interactions_location,
             interactions_scale = interactions_scale
-        )
+        ) + .log_prior(samples_free, free_idx <= n_thresholds, thresholds_alpha, thresholds_beta, interactions_location,
+                       interactions_scale)
 
         # --- Importance weights on the log scale, shifted by their maximum (the largest weight is 1) ---
         log_w <- log_target - log_q
         log_w[!is.finite(log_w)] <- -Inf
         if (all(log_w == -Inf))
-            stop("Savage-Dickey: all importance weights are zero (non-finite pseudo-posterior at every proposal draw).")
+            stop("Savage-Dickey: all importance weights are zero (non-finite posterior at every proposal draw).")
         w <- exp(log_w - max(log_w))
         w_sum <- sum(w)
         ess <- w_sum^2 / sum(w^2) # effective sample size of the importance sample (out of M * oversampling draws)
@@ -340,7 +367,7 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
         # The denominator is bounded away from zero when a single draw carries almost all the weight
         w_isir <- w / pmax(w_sum - w, .Machine$double.xmin)
 
-        # --- Resample the proposal draws (on the CoRe scale) according to the importance weights ---
+        # --- Resample the proposal draws according to the importance weights ---
         idx <- sample(x = seq_len(M_importance), size = M, replace = TRUE, prob = w_isir)
         sir_samples <- samples[, idx, drop = FALSE]
 
@@ -513,6 +540,7 @@ summary.dmrfit <- function(object, ...) {
         n_categories = n_categories,
         with_prior = object$with_prior,
         structured = object$structured,
+        ghw = object$ghw,
         savage_dickey = object$savage_dickey,
         intervals = .summary_intervals(object),
         level = .fit_level(object)
@@ -548,7 +576,7 @@ print.summary.dmrfit <- function(x, ...) {
     if (x$structured) cat("Network structure: constrained\n")
     cat("Nodes:", x$P, " Observations:", x$N,
         " Free parameters:", nrow(x$coefficients), "\n")
-    cat("Standard errors: Godambe-Huber-White (GHW) estimator\n")
+    cat("Standard errors: ", if (!is.null(x$ghw)) paste0(x$ghw, "-based "), "Godambe-Huber-White (GHW) estimator\n", sep = "")
     cat(paste0(rep("-", min(60, getOption("width"))), collapse = ""), "\n")
 
     cat("\nThresholds:\n")

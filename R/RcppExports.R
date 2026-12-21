@@ -13,10 +13,6 @@ cpp_optimize_profile <- function(data, parinit, which_parconstr, parconstr, n_ca
     .Call(`_dmrfit_cpp_optimize_profile`, data, parinit, which_parconstr, parconstr, n_categories, P, f_term, m_term, n_iter_max, rinit, rmax, with_prior, epsilon, ncores, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale)
 }
 
-cpp_adacore_sampler <- function(data, pars, n_categories, pmles, nsim, burnin, adaptive_stage_n_iter = 500L, sigma2 = 1.0, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, verbose = FALSE, progress = TRUE) {
-    .Call(`_dmrfit_cpp_adacore_sampler`, data, pars, n_categories, pmles, nsim, burnin, adaptive_stage_n_iter, sigma2, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, verbose, progress)
-}
-
 cpp_core_sampler <- function(data, pars, n_categories, pmles, current_scale, new_scale, nsim, burnin, adaptive_stage_n_iter = 500L, sigma2 = 1.0, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, verbose = FALSE, progress = TRUE) {
     .Call(`_dmrfit_cpp_core_sampler`, data, pars, n_categories, pmles, current_scale, new_scale, nsim, burnin, adaptive_stage_n_iter, sigma2, thresholds_alpha, thresholds_beta, interactions_location, interactions_scale, verbose, progress)
 }

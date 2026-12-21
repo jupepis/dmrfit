@@ -52,8 +52,8 @@ corrects this underestimation in two ways.
 
 - `dmrfit()` estimates the parameters by maximizing the pseudo-likelihood (or the pseudo-posterior), with robust
   standard errors, confidence intervals and Bayes factors for the edges.
-- `dmrfit_bayes()` samples from the pseudo-posterior rescaled to the scale of the full posterior (coordinate rescaling,
-  CoRe, Arena and Marsman, 2026).
+- `dmrfit_bayes()` samples from a posterior in which the pseudo-likelihood is rescaled to approximate the curvature of
+  the full likelihood (coordinate rescaling, CoRe, Arena and Marsman, 2026).
 
 ```{r}
 library(dmrfit)
@@ -127,11 +127,20 @@ fit_small <- dmrfit(X[1:200, ])
 
 *Details.* The standard errors come from the Godambe-Huber-White (GHW, or sandwich) covariance
 $$
-\boldsymbol{\Sigma}_{\text{GHW}} = \left(-\mathbf{H}^{-1}\right) \mathbf{U} \left(-\mathbf{H}^{-1}\right),
+\boldsymbol{\Sigma}_{\text{GHW}} = \left(-\mathbf{H}^{-1}\right) \mathbf{J} \left(-\mathbf{H}^{-1}\right),
 $$
-where $\mathbf{H}$ is the Hessian of the log pseudo-likelihood and $\mathbf{U} = \sum_{\nu=1}^{n} \mathbf{u}_{\nu}
-\mathbf{u}_{\nu}^{\intercal}$ the variance of the score, both evaluated at the estimate $\hat{\boldsymbol{\eta}}$. The
-naive covariance $-\mathbf{H}^{-1}$ would underestimate the variability. The likelihood-ratio interval of a parameter
+where $\mathbf{H}$ is the expected Hessian of the log pseudo-likelihood and $\mathbf{J}$ the variance of the score, both
+at the estimate $\hat{\boldsymbol{\eta}}$. The naive covariance $-\mathbf{H}^{-1}$ would underestimate the variability.
+By default (`ghw = "model"`), $\mathbf{H}$ and $\mathbf{J}$ are computed under the fitted model: 100,000 response
+patterns are simulated from the OMRF at the estimate, each by 5 Gibbs iterations started at a randomly chosen observed
+pattern, and their Hessians and score covariances are averaged and scaled to the $n$ observations
+(`control = list(mc_draws, mc_gibbs_iter)` changes these numbers). With `ghw = "sample"`, they are computed from the
+observed data, $\mathbf{J} = \sum_{\nu=1}^{n} \mathbf{u}_{\nu} \mathbf{u}_{\nu}^{\intercal}$ with $\mathbf{u}_{\nu}$
+the score of observation $\nu$, as in earlier versions of the package. The sample-based estimate does not assume that
+the model holds, but it is noisy and tends to be too small when $n$ is not much larger than the number of parameters,
+and it is singular when $n$ is smaller. The model-based estimate depends on the simulated patterns, and hence on `seed`.
+
+The likelihood-ratio interval of a parameter
 $\eta_k$ is based on its profile: for every value of $\eta_k$, the other parameters are set to the values that maximize
 the pseudo-likelihood. Because it is computed from a pseudo-likelihood, the profile likelihood-ratio statistic is not
 $\chi^2_1$-distributed but $\lambda_k \chi^2_1$-distributed, with $\lambda_k = [\boldsymbol{\Sigma}_{\text{GHW}}]_{kk} /
@@ -191,7 +200,7 @@ plot(fit, groups = clusters[items])
 
 *Details.* The Savage-Dickey Bayes factor is the ratio of the marginal posterior and the prior density of the
 interaction at zero, $\text{BF}_{01} = \pi(\theta_{ij} = 0 \mid \mathbf{X}) / \pi(\theta_{ij} = 0)$. `dmrfit()`
-estimates the posterior density from draws of the coordinate-rescaled pseudo-posterior (see the next section), obtained
+estimates the posterior density from draws of the CoRe posterior (see the next section), obtained
 by sampling importance resampling (Skare et al., 2003), with a Gaussian kernel estimate. When few draws lie near zero
 (`r sum(fit$savage_dickey$density_at_zero == "normal")` interactions here), a kernel estimate rests on the handful of
 draws that happen to fall there, or on none, and varies by orders of magnitude between seeds. The posterior density at
@@ -200,11 +209,11 @@ how many Bayes factors use this approximation.
 
 ## Bayesian estimation with coordinate rescaling
 
-`dmrfit_bayes()` samples from the posterior of the parameters. By default, it samples the coordinate-rescaled
-pseudo-posterior, which has the location of the pseudo-posterior and the scale of the GHW covariance.
+`dmrfit_bayes()` samples from the posterior of the parameters. By default, it samples the CoRe posterior, in which the
+pseudo-likelihood keeps its location and takes the scale of the GHW covariance, and the prior is applied as it is.
 
 ```{r}
-fit_bayes <- dmrfit_bayes(X, nsim = 10000, burnin = 1000, progress = FALSE)
+fit_bayes <- dmrfit_bayes(X, nsim = 10000, progress = FALSE)
 ```
 
 We first assess the convergence and mixing of the chain. The trace plot shows the draws of the
@@ -234,18 +243,30 @@ summary(fit_bayes)
 confint(fit_bayes, parm = c("mu[1,3]", "theta[2,1]"))
 ```
 
-*Details.* The pseudo-posterior $\tilde{\pi}(\boldsymbol{\eta} \mid \mathbf{X})$ is approximately centered at the
-right location, but its scale is too small. CoRe defines the transformed parameters
+*Details.* The pseudo-likelihood has approximately the right location, but its curvature is too large. CoRe evaluates it
+after a linear transformation of the parameters,
 $$
 \boldsymbol{\beta} = \mathbf{A}\left(\boldsymbol{\eta} - \boldsymbol{\eta}^{\star}\right) + \boldsymbol{\eta}^{\star},
 \qquad \mathbf{A} = \boldsymbol{\Gamma} \mathbf{L}^{\intercal},
 $$
-where $\boldsymbol{\eta}^{\star}$ is the pseudo-posterior mode, $\mathbf{L}^{\intercal}$ the upper-triangular Cholesky
-factor of the negative pseudo-posterior Hessian, $\mathbf{L}\mathbf{L}^{\intercal} = -(\mathbf{H} +
-\mathbf{H}_{\boldsymbol{\eta}})$, and $\boldsymbol{\Gamma}$ the lower-triangular Cholesky factor of the GHW posterior
-covariance $\boldsymbol{\Gamma}\boldsymbol{\Gamma}^{\intercal}_{\text{GHW}}$. The transformed
-pseudo-posterior has the covariance $\boldsymbol{\Gamma}\boldsymbol{\Gamma}^{\intercal}_{\text{GHW}}$ to leading order,
-and it is sampled with the Fisher adaptive Metropolis-adjusted Langevin algorithm (FisherMALA, Titsias, 2024). The
+where $\boldsymbol{\eta}^{\star}$ is the maximum pseudo-likelihood estimate, computed without the prior,
+$\mathbf{L}^{\intercal}$ the upper-triangular Cholesky factor of the negative Hessian of the log pseudo-likelihood at
+$\boldsymbol{\eta}^{\star}$, $\mathbf{L}\mathbf{L}^{\intercal} = -\mathbf{H}$, and $\boldsymbol{\Gamma}$ the
+lower-triangular Cholesky factor of the GHW covariance of the previous sections, without the prior, evaluated at the
+pseudo-posterior mode. The CoRe posterior is that of the transformed parameters,
+$$
+\pi(\boldsymbol{\beta} \mid \mathbf{X}) \propto \tilde{f}\left(\mathbf{X}; \boldsymbol{\eta}^{\star} + \mathbf{A}^{-1}
+(\boldsymbol{\beta} - \boldsymbol{\eta}^{\star})\right) \pi(\boldsymbol{\beta}),
+$$
+in which the pseudo-likelihood has the curvature $\boldsymbol{\Sigma}_{\text{GHW}}^{-1}$ at
+$\boldsymbol{\eta}^{\star}$, and the prior enters once. The draws are draws of $\boldsymbol{\beta}$, and are reported as
+the thresholds and interactions. When the maximum pseudo-likelihood estimate does not exist, for example when a
+combination of categories is never observed, the pseudo-posterior mode takes its place, with a warning
+(`fit_bayes$anchor` records which one was used). The posterior is sampled with the Fisher adaptive
+Metropolis-adjusted Langevin algorithm (FisherMALA, Titsias, 2024), whose step size and preconditioner are adapted
+during burn-in and then kept fixed. The default burn-in grows with the number of parameters $d$,
+$\max(1000, 15 d)$, because a short burn-in leaves large networks badly tuned, and `dmrfit_bayes()` warns when the
+burn-in is shorter than that or the acceptance rate after burn-in is outside 0.4 to 0.8. The
 plots use the marginal posterior mode as the point summary by default (`estimate = "mode"`): in small samples the
 posterior of a threshold of a rarely chosen category is asymmetric, which moves the mean and the median away from the
 mode (Arena and Marsman, 2026).
@@ -283,28 +304,25 @@ direct check of the approximation, here on the first five items ($4^5 = 1{,}024$
 
 ```{r}
 five <- items[1:5]
-fit_core <- dmrfit_bayes(rads2[, five], nsim = 5000, burnin = 1000, progress = FALSE)
-fit_exact <- dmrfit_bayes(rads2[, five], method = "exact", nsim = 5000, burnin = 1000, progress = FALSE)
+fit_core <- dmrfit_bayes(rads2[, five], progress = FALSE)
+fit_exact <- dmrfit_bayes(rads2[, five], method = "exact", progress = FALSE)
 sd_ratio <- apply(fit_core$draws, 1, sd) / apply(fit_exact$draws, 1, sd)
 summary(sd_ratio)
 ```
 
-The posterior standard deviations of CoRe are close to those of the exact posterior, and slightly larger on average
-(median ratio `r round(median(sd_ratio), 2)`, largest `r round(max(sd_ratio), 2)`). This agrees with the theory, because the GHW
-covariance is at least as large as the inverse Fisher information, with equality when the pseudo-likelihood is efficient, and the
-residual gap grows for small $n$ relative to the number of parameters (Arena and Marsman, 2026). The other options of
+The posterior standard deviations of CoRe are close to those of the exact posterior (median ratio
+`r sprintf("%.2f", median(sd_ratio))`, range `r sprintf("%.2f", min(sd_ratio))` to `r sprintf("%.2f", max(sd_ratio))`). This agrees
+with the theory: the GHW covariance is at least as large as the inverse Fisher information, with equality when the
+pseudo-likelihood is efficient, and the gap between them grows for small $n$ relative to the number of parameters (Arena
+and Marsman, 2026). The other options of
 `dmrfit_bayes()` are the following.
 
-- `method = "core"` (default): the coordinate-rescaled pseudo-posterior, as fast as sampling the pseudo-posterior.
-- `method = "adacore"`: adapts the rescaling during burn-in, at the running mean of the draws.
+- `method = "core"` (default): the CoRe posterior. Apart from the simulation of the patterns for the covariance, it
+  costs as much as sampling the pseudo-posterior.
 - `method = "exact"`: the posterior based on the full likelihood, by enumeration, only for small networks (up to
   `control$max_states` response patterns).
 - `method = "dmh"`: the posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang,
   2010), for any network size, but much slower: a reference rather than a routine choice.
-- `scale`, for `method = "core"`: the covariance the pseudo-posterior is rescaled to, the GHW covariance (`"ghw"`,
-  default), or the inverse of a Monte Carlo estimate of the negative Hessian of the full log-posterior, at the
-  pseudo-posterior mode (`"mch"`) or at the Robbins-Monro estimate of the full-posterior mode (`"rm"`). The last two
-  simulate data from the model and are slower.
 
 ## References
 

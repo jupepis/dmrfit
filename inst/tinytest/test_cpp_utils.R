@@ -41,6 +41,10 @@ expect_equal(d$HW, t(d$HW), tolerance = 1e-10)
 # both are positive definite (the CoRe samplers take their Cholesky factors)
 expect_true(all(eigen(d$hessian, symmetric = TRUE, only.values = TRUE)$values > 0))
 expect_true(all(eigen(d$HW, symmetric = TRUE, only.values = TRUE)$values > 0))
+# with a single response pattern per parameter at most, the sample GHW covariance is singular: NaN, not an error
+d_few <- dmrfit:::dmrf_deriv(as.vector(fit$argument), X_suff[1:5, ], P, n_categories, TRUE, 1L, 0.5, 0.5, 0, 2.5)
+expect_true(all(is.nan(d_few$HW)))
+expect_true(all(is.finite(d_few$hessian)))
 # the optimizer stops close to the mode: one more Newton step moves each parameter by less than 0.1 posterior SDs
 # (the gradient itself is a sum over the observations, so its raw size is not a useful criterion)
 newton_step <- solve(d$hessian, d$gradient)

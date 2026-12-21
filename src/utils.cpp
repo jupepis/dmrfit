@@ -85,18 +85,24 @@ Rcpp::List dmrf_deriv(
     get_data_unique(data_unique, frequency, data.cols(0, P - 1));
     arma::uword N_unique = data_unique.n_rows;
 
-    // --- Split the patterns into a fixed number of chunks, independent of ncores, summed in order after the parallel loop ---
-    // (the results do not depend on the number of threads; no BLAS routine is called inside the parallel loop, because BLAS
-    // libraries with their own threads are not safe to call from several threads at once)
-    arma::uword n_chunks = std::min<arma::uword>(16, N_unique);
-    arma::uvec chunk_start(n_chunks + 1);
-    for(arma::uword c = 0; c <= n_chunks; c++){
-        chunk_start(c) = (c * N_unique) / n_chunks;
-    }
+    // --- Split the patterns into blocks, and each block into a fixed number of chunks, independent of ncores, summed in order
+    // after the parallel loop (the results do not depend on the number of threads; no BLAS routine is called inside the parallel
+    // loop, because BLAS libraries with their own threads are not safe to call from several threads at once). One gradient
+    // vector is kept per pattern of a block, so memory does not grow with the number of patterns ---
+    arma::uword block_size = std::min<arma::uword>(10000, N_unique);
+    arma::uword n_chunks = std::min<arma::uword>(16, block_size);
     arma::vec loglik_chunk(n_chunks, arma::fill::zeros);
     arma::mat gradient_chunk(n_pars, n_chunks, arma::fill::zeros);
     arma::cube hessian_chunk(n_pars, n_pars, n_chunks, arma::fill::zeros);
-    arma::mat gradient_patterns(n_pars, N_unique, arma::fill::zeros); // negative gradient of one observation of each pattern
+    arma::mat gradient_patterns(n_pars, block_size, arma::fill::zeros); // negative gradient of one observation of each pattern
+    arma::mat square_score(n_pars, n_pars, arma::fill::zeros);
+
+    for(arma::uword first = 0; first < N_unique; first += block_size){
+    arma::uword size = std::min<arma::uword>(block_size, N_unique - first);
+    arma::uvec chunk_start(n_chunks + 1);
+    for(arma::uword c = 0; c <= n_chunks; c++){
+        chunk_start(c) = first + (c * size) / n_chunks;
+    }
 
     // --- Loop over the chunks, in parallel over ncores threads ---
     #ifdef _OPENMP
@@ -190,9 +196,15 @@ Rcpp::List dmrf_deriv(
             }
 
             loglik_chunk(c) -= frequency_n * loglik_n;  // (-=) because negative log pseudo-likelihood
-            gradient_patterns.col(n) = -gradient_n;     // (-) because negative gradient
-            gradient_chunk.col(c) += frequency_n * gradient_patterns.col(n);
+            gradient_patterns.col(n - first) = -gradient_n;     // (-) because negative gradient
+            gradient_chunk.col(c) += frequency_n * gradient_patterns.col(n - first);
         }
+    }
+
+    // --- Covariance of the score of the block: sum_n frequency_n g_n g_n', one matrix product outside the parallel loop ---
+    arma::mat scores = gradient_patterns.head_cols(size);
+    scores.each_row() %= arma::sqrt(frequency.subvec(first, first + size - 1)).t();
+    square_score += scores * scores.t();
     }
 
     // --- Sum over the chunks, in order ---
@@ -202,10 +214,6 @@ Rcpp::List dmrf_deriv(
     for(arma::uword c = 0; c < n_chunks; c++){
         hessian += hessian_chunk.slice(c);
     }
-
-    // --- Covariance of the score: sum_n frequency_n g_n g_n', in one matrix product outside the parallel loop ---
-    gradient_patterns.each_row() %= arma::sqrt(frequency).t();
-    arma::mat square_score = gradient_patterns * gradient_patterns.t();
 
     // --- Godambe-Huber-White (GHW) covariance ---
     arma::mat inverse_negative_hessian = arma::inv_sympd(hessian);
@@ -229,9 +237,14 @@ Rcpp::List dmrf_deriv(
         hessian -= log_prior_hessian_mat;
 
         // adding prior information to HW
-        arma::mat HW_inv = arma::inv_sympd(HW);
-        HW_inv -= log_prior_hessian_mat;
-        HW = arma::inv_sympd(HW_inv);
+        // HW is singular with fewer unique response patterns than parameters: it is then returned as NaN, so that the
+        // other quantities (and the optimizers, which do not use HW) are still available
+        arma::mat HW_inv, HW_posterior;
+        if(arma::inv_sympd(HW_inv, HW) && arma::inv_sympd(HW_posterior, arma::mat(HW_inv - log_prior_hessian_mat))){
+            HW = HW_posterior;
+        } else {
+            HW.fill(arma::datum::nan);
+        }
     }
 
     Rcpp::List out = Rcpp::List::create(

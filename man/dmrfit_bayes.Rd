@@ -7,10 +7,10 @@
 dmrfit_bayes(
   data,
   parinit = NULL,
-  method = c("core", "adacore", "exact", "dmh"),
-  scale = c("ghw", "mch", "rm"),
-  nsim = 1000,
-  burnin = 1000,
+  method = c("core", "exact", "dmh"),
+  ghw = c("model", "sample"),
+  nsim = 5000,
+  burnin = NULL,
   ncores = 1,
   thresholds_alpha = 0.5,
   thresholds_beta = 0.5,
@@ -19,32 +19,34 @@ dmrfit_bayes(
   sigma2 = 1,
   seed = 123,
   progress = TRUE,
-  control = list()
+  control = list(),
+  scale
 )
 }
 \arguments{
-\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
+\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
 
 \item{parinit}{initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.}
 
-\item{method}{the sampler: \code{"core"} (default) samples the CoRe pseudo-posterior with a fixed rescaling
-matrix; \code{"adacore"} adapts the rescaling matrix during burn-in at the running mean of the draws;
-\code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
+\item{method}{the sampler: \code{"core"} (default) samples the CoRe posterior with a fixed rescaling
+matrix; \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
 enumerating all response patterns (only for small networks, see \code{control}); \code{"dmh"} samples the
 posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang, 2010). DMH simulates auxiliary data at every
 iteration and is much slower than the other methods (minutes to hours instead of seconds, depending on the
 network size and \code{control$dmh_aux}); \code{"core"} runs at the cost of the pseudo-posterior sampler.}
 
-\item{scale}{the covariance to which the pseudo-posterior is rescaled, only used when \code{method = "core"}:
-\code{"ghw"} (default) the Godambe-Huber-White (GHW) covariance; \code{"mch"} the inverse of the negative
-Hessian of the full log-posterior at the pseudo-posterior mode, estimated by Monte Carlo simulation; \code{"rm"}
-the same Hessian at the full-posterior mode, estimated by a Newton-type Robbins-Monro algorithm (the sampler
-remains centered at the pseudo-posterior mode). \code{"mch"} and \code{"rm"} simulate data from the model and are
-slower.}
+\item{ghw}{estimator of the Godambe-Huber-White (GHW) covariance to which \code{method = "core"} rescales the
+pseudo-likelihood: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted
+at the pseudo-posterior mode, estimated from simulated observations (see \code{control}); \code{"sample"} takes them
+from the observed data, and needs more unique response patterns than parameters.}
 
-\item{nsim}{number of posterior draws kept after burn-in. Default is 1000.}
+\item{nsim}{number of posterior draws kept after burn-in. Default is 5000.}
 
-\item{burnin}{number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. Default is 1000.}
+\item{burnin}{number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. The
+step size and the preconditioner of FisherMALA are adapted during these iterations only, and larger networks need more
+of them. The default (\code{NULL}) is \code{max(1000, 15 * d)}, where \code{d} is the number of parameters; a
+smaller value gives a warning. A warning is also given when the acceptance rate after burn-in is outside 0.4 to 0.8,
+far from the 0.574 that the step size is adapted to.}
 
 \item{ncores}{number of cores used to compute the gradient, Hessian and pseudo-likelihood in parallel when finding the pseudo-posterior mode. It is capped at the number of available cores minus one, and has no effect when the package was built without OpenMP support. Default is 1.}
 
@@ -64,18 +66,21 @@ slower.}
 
 \item{control}{a list of tuning settings, each with a default: \code{adaptive_stage} (500) iterations of the
 initial adaptive stage; \code{max_states} (1e6) largest number of response patterns for \code{method = "exact"};
-\code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs sweeps per iteration of
-\code{method = "dmh"}; \code{mc_draws} (1e5) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs sweeps
-for \code{scale = "mch"} and \code{"rm"}; \code{rm_iter} (50) Robbins-Monro iterations for \code{scale = "rm"}.}
+\code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs iterations per iteration of
+\code{method = "dmh"}; \code{mc_draws} (1e5, more than the number of parameters) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
+iterations for \code{ghw = "model"}.}
+
+\item{scale}{removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.}
 }
 \value{
-an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method and scale (\code{method}, \code{scale}), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
+an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the number of burn-in iterations (\code{burnin}), the sampling method (\code{method}), for \code{method = "core"} the covariance estimator (\code{ghw}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
 }
 \description{
 Bayesian inference for a discrete Markov random field (Ising or ordinal) by Markov chain Monte Carlo.
-By default, the posterior is approximated by the coordinate-rescaled (CoRe) pseudo-posterior of Arena and Marsman
-(2026): the pseudo-posterior rescaled around its mode so that its covariance matches the Godambe-Huber-White
-(GHW) covariance, which corrects the underestimated posterior variability of the pseudo-likelihood.
+By default, the posterior is approximated by the coordinate rescaling (CoRe) posterior of Arena and Marsman
+(2026). The pseudo-likelihood is rescaled around its maximum so that its covariance matches the
+Godambe-Huber-White (GHW) covariance, which corrects the underestimated posterior variability of the
+pseudo-likelihood, and the prior is placed on the rescaled parameters.
 All samplers use the Fisher adaptive Metropolis-adjusted Langevin algorithm (FisherMALA; Titsias, 2024).
 }
 \examples{
@@ -86,12 +91,12 @@ n <- 1000
 P <- 3
 prob <- c(0.2, 0.5, 0.3)[rep(1:P, each = n)]
 data <- matrix(rbinom(n * P, size = 1, prob = prob), nrow = n, ncol = P)
-fit <- dmrfit_bayes(data = data, nsim = 500, burnin = 500, progress = FALSE)
+fit <- dmrfit_bayes(data = data, progress = FALSE)
 fit
 summary(fit)
 
 # small network: the exact posterior is also available
-fit_exact <- dmrfit_bayes(data = data, method = "exact", nsim = 500, burnin = 500, progress = FALSE)
+fit_exact <- dmrfit_bayes(data = data, method = "exact", progress = FALSE)
 summary(fit_exact)
 
 }

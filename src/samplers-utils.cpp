@@ -324,7 +324,8 @@ PseudoGradient compute_pseudo_gradient(
                                     double thresholds_alpha, 
                                     double thresholds_beta, 
                                     double interactions_location, 
-                                    double interactions_scale)
+                                    double interactions_scale,
+                                    bool include_prior)
 {
 
     PseudoGradient out;
@@ -344,8 +345,10 @@ PseudoGradient compute_pseudo_gradient(
 
     // --- Compute log-prior at current parameters ---
     arma::vec log_prior(n_pars,arma::fill::zeros);
-    log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
-    log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    if(include_prior){
+        log_prior(arma::span(0, n_thresholds - 1)) = log_beta_prime_first_derivative(pars(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta);
+        log_prior(arma::span(n_thresholds, n_pars - 1)) = log_dcauchy_first_derivative(pars(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale);
+    }
 
     // --- Add prior contribution and sufficient statistics to gradient ---
     gradient += log_prior + stats; 
@@ -452,22 +455,22 @@ double fishermala_core_log_acceptance_ratio(const arma::vec& beta_current,
 
     // --- Calculate log-proposal (on CoRe scale) --- (fast way to calculate without inverting vcov matrix - Proposition 1 from Michalis Titsias)
     arma::vec step_current = beta_current - beta_proposed - ((sigma2_R / 4.0) * (R_n * (R_n.t() * core_gradient_proposed)));
-    double h_eta_current = arma::dot(step_current, core_gradient_proposed);
+    double h_beta_current = arma::dot(step_current, core_gradient_proposed);
     arma::vec step_proposed = beta_proposed - beta_current - ((sigma2_R / 4.0) * (R_n * (R_n.t() * core_gradient_current)));
-    double h_eta_proposed = arma::dot(step_proposed, core_gradient_current);
-    double log_proposal = 0.5 * (h_eta_current - h_eta_proposed);
+    double h_beta_proposed = arma::dot(step_proposed, core_gradient_current);
+    double log_proposal = 0.5 * (h_beta_current - h_beta_proposed);
 
     // --- Calculate log-likelihood difference between current and proposed parameters (on original scale) ---
     double loglik_data = arma::accu((eta_proposed - eta_current) % obs_stats) + logZ_ratio; // logZ_ratio is calcualted on the original scale (eta)
 
-    // --- Calculate log-prior (on original scale) ---
+    // --- Calculate log-prior (on CoRe scale: the prior is on beta, no Jacobian since the map is linear) ---
     double log_prior = arma::accu(
-                        log_beta_prime(eta_proposed(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta) - 
-                        log_beta_prime(eta_current(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta)
+                        log_beta_prime(beta_proposed(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta) - 
+                        log_beta_prime(beta_current(arma::span(0, n_thresholds - 1)), thresholds_alpha, thresholds_beta)
                         ) + 
                     arma::accu(
-                        log_dcauchy(eta_proposed(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale) - 
-                        log_dcauchy(eta_current(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale)
+                        log_dcauchy(beta_proposed(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale) - 
+                        log_dcauchy(beta_current(arma::span(n_thresholds, n_pars - 1)), interactions_location, interactions_scale)
                     );
 
     // --- Calculate log-acceptance ratio ---

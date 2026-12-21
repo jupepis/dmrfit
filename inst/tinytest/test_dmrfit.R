@@ -13,6 +13,25 @@ expect_error(dmrfit(X, structure = diag(3)), "square matrix")
 S_asym <- matrix(1, 4, 4); S_asym[1, 2] <- 0
 expect_error(dmrfit(X, structure = S_asym), "symmetric")
 expect_error(dmrfit(X, structure = matrix(2, 4, 4)), "only 0s and 1s")
+# constant columns stop with an error that names them (or numbers them when they have no name)
+X_const <- cbind(as.matrix(X), C1 = 1L, C2 = 0L)
+expect_error(dmrfit(X_const), "Constant column\\(s\\) in data: 'C1', 'C2'\\.")
+expect_error(dmrfit(unname(X_const)), "Constant column\\(s\\) in data: column 5, column 6\\.")
+expect_error(dmrfit(as.data.frame(X_const)), "Constant column\\(s\\) in data: 'C1', 'C2'\\.")
+# a column that becomes constant after the listwise deletion of the rows with NAs
+X_na <- cbind(as.matrix(X), C1 = c(2L, rep(1L, nrow(X) - 1L)))
+X_na[1, 1] <- NA
+expect_error(dmrfit(X_na), "Constant column\\(s\\) in data: 'C1'\\.")
+expect_error(dmrfit(X_na[1, , drop = FALSE]), "No rows are left")
+# factor and character variables
+X_text <- as.data.frame(X)
+X_text$D6 <- factor(X_text$D6)
+X_text$D8 <- as.character(X_text$D8)
+expect_error(dmrfit(X_text), "Non-numeric column\\(s\\): 'D6' \\(factor\\), 'D8' \\(character\\)\\.")
+expect_error(dmrfit(matrix(as.character(as.matrix(X)), nrow(X))), "data is of type character")
+# logical variables are accepted as binary data
+expect_inherits(dmrfit(as.matrix(X) > 1), "dmrfit")
+expect_inherits(dmrfit(as.data.frame(as.matrix(X) > 1)), "dmrfit")
 
 # --- point estimates: named vector, thresholds first, then the interactions in lower-triangle order
 fit <- dmrfit(X, with_prior = TRUE)
@@ -40,6 +59,11 @@ expect_stdout(print(summary(fit_s_sd)), "constrained")
 
 # --- constrained fit: the GHW covariance comes from the free parameters only, zero for the absent edges
 free <- c(rep(TRUE, 12), S[lower.tri(S)] == 1)
+fit_s_model <- dmrfit(X, structure = S)
+expect_equal(fit_s_model$ghw, "model")
+expect_true(all(fit_s_model$utils$HW[!free, ] == 0) && all(fit_s_model$utils$HW[, !free] == 0))
+expect_true(all(diag(fit_s_model$utils$HW)[free] > 0))
+fit_s <- dmrfit(X, structure = S, ghw = "sample")
 Hf_inv <- solve(fit_s$utils$hessian[free, free])
 expect_equal(fit_s$utils$HW[free, free], Hf_inv %*% fit_s$utils$FisherInfo[free, free] %*% Hf_inv)
 expect_true(all(fit_s$utils$HW[!free, ] == 0) && all(fit_s$utils$HW[, !free] == 0))
@@ -47,8 +71,39 @@ expect_true(all(fit_s$utils$HW[!free, ] == 0) && all(fit_s$utils$HW[, !free] == 
 # the prior)
 S_all <- matrix(1, 4, 4); diag(S_all) <- 0
 for (pr in c(FALSE, TRUE)) {
-    expect_equal(dmrfit(X, structure = S_all, with_prior = pr)$utils$HW, dmrfit(X, with_prior = pr)$utils$HW, tolerance = 1e-8)
+    for (g in c("model", "sample")) {
+        expect_equal(dmrfit(X, structure = S_all, with_prior = pr, ghw = g)$utils$HW,
+                     dmrfit(X, with_prior = pr, ghw = g)$utils$HW, tolerance = 1e-4, info = paste(g, pr))
+    }
 }
+
+# --- ghw: model-based (simulated, default) or sample-based GHW covariance
+fit_sample <- dmrfit(X, ghw = "sample")
+expect_equal(fit_sample$ghw, "sample")
+H_inv <- solve(fit_sample$utils$hessian)
+expect_equal(fit_sample$utils$HW, H_inv %*% fit_sample$utils$FisherInfo %*% H_inv)
+fit_model <- dmrfit(X)
+expect_equal(fit_model$ghw, "model")
+expect_equal(fit_model$argument, fit_sample$argument) # only the covariance differs
+# with many observations and few variables the two estimators are close
+ratio <- sqrt(diag(fit_model$utils$HW) / diag(fit_sample$utils$HW))
+expect_true(abs(median(ratio) - 1) < 0.15)
+# the simulation is reproducible through seed, and the caller's random state is left untouched
+set.seed(11)
+before <- .Random.seed
+expect_identical(dmrfit(X, seed = 7)$utils$HW, dmrfit(X, seed = 7)$utils$HW)
+expect_false(identical(dmrfit(X, seed = 7)$utils$HW, dmrfit(X, seed = 8)$utils$HW))
+expect_identical(.Random.seed, before)
+expect_error(dmrfit(X, ghw = "hessian"), "should be")
+expect_error(dmrfit(X, control = list(dmh_aux = 1)), "Unknown 'control' settings: dmh_aux")
+expect_stdout(print(summary(fit_model)), "model-based Godambe-Huber-White")
+expect_stdout(print(summary(fit_sample)), "sample-based Godambe-Huber-White")
+
+# --- no more unique response patterns than free parameters: ghw = "sample" stops, the default still gives standard errors
+X_few <- as.matrix(X)[!duplicated(X), ][1:15, ]
+expect_error(dmrfit(X_few, with_prior = TRUE, ghw = "sample"), "15 patterns for 18 parameters")
+expect_warning(fit_few <- dmrfit(X_few, with_prior = TRUE), "small relative")
+expect_true(all(is.finite(diag(fit_few$utils$HW))) && all(diag(fit_few$utils$HW) > 0))
 # with every edge present, the constrained trust-region steps are those of the unconstrained fit
 expect_identical(dmrfit(X, structure = S_all)$argument, dmrfit(X)$argument)
 
@@ -151,3 +206,49 @@ expect_identical(dmrfit(X, with_prior = TRUE, savage_dickey = TRUE, M = 500, ove
 # --- print and summary
 expect_stdout(print(fit_sd))
 expect_stdout(print(summary(fit_sd)), "Savage-Dickey")
+
+# --- the Savage-Dickey Bayes factors come from the CoRe posterior of dmrfit_bayes(): same anchor, and close Bayes factors
+# (three items and few observations, so that zero lies within the draws)
+X_small <- X[1:60, 1:3]
+quiet_bsir <- function(...) suppressWarnings(dmrfit(X_small, with_prior = TRUE, savage_dickey = TRUE, ...)) # small sample warning
+fit_bsir <- quiet_bsir(M = 2000)
+fit_mcmc <- suppressWarnings(dmrfit_bayes(X_small, nsim = 10000, burnin = 1000, progress = FALSE))
+expect_equal(fit_bsir$anchor, "MPLE")
+expect_true(max(abs(log(fit_bsir$savage_dickey$bf_01) - log(fit_mcmc$savage_dickey$bf_01))) < 0.4)
+expect_true(fit_bsir$savage_dickey$ess > 2000) # out of 20000 proposal draws: the proposal is close to the target
+# ghw = "sample" and a constrained fit with every edge present
+fit_bsir_sample <- quiet_bsir(ghw = "sample")
+expect_true(all(is.finite(fit_bsir_sample$savage_dickey$bf_01)))
+S_all <- matrix(1, 3, 3); diag(S_all) <- 0
+fit_bsir_s <- quiet_bsir(structure = S_all, M = 2000)
+expect_equal(log(fit_bsir_s$savage_dickey$bf_01), log(fit_bsir$savage_dickey$bf_01), tolerance = 0.05)
+
+# without a maximum pseudo-likelihood estimate the rescaling is anchored at the pseudo-posterior mode, with a warning
+A <- as.integer(X$D3 > 1)
+X_sep <- cbind(A = A, B = A * as.integer(X$D6 > 1), C = as.integer(X$D7 > 1))
+warned <- character(0)
+fit_sep <- withCallingHandlers(dmrfit(X_sep, with_prior = TRUE, savage_dickey = TRUE), warning = function(w) {
+    warned <<- c(warned, conditionMessage(w))
+    invokeRestart("muffleWarning")
+})
+expect_true(any(grepl("does not exist or is unstable", warned)))
+expect_equal(fit_sep$anchor, "pseudo-posterior mode")
+expect_true(all(is.finite(fit_sep$savage_dickey$bf_01[c("theta[3,1]", "theta[3,2]")])))
+
+# --- two variables: one interaction, also with a prior, Bayes factor and lrt intervals
+two <- dmrfit(X[, 1:2], with_prior = TRUE, savage_dickey = TRUE, lrt_intervals = TRUE)
+expect_equal(names(two$argument), c(paste0("mu[1,", 1:3, "]"), paste0("mu[2,", 1:3, "]"), "theta[2,1]"))
+expect_true(all(is.finite(two$argument)) && all(diag(two$utils$HW) > 0))
+expect_equal(length(two$savage_dickey$bf_01), 1L)
+expect_stdout(print(summary(two)))
+expect_equal(dim(confint(two)), c(7L, 2L))
+# the estimates of two binary variables are those of the logistic regression of one on the other
+B <- (as.matrix(X[, 1:2]) > 1) * 1L
+logistic <- glm(B[, 1] ~ B[, 2], family = binomial)
+expect_equal(unname(dmrfit(B)$argument["theta[2,1]"]), unname(coef(logistic)[2]), tolerance = 1e-4)
+
+# --- one variable and too few simulated observations stop with a clear message
+expect_error(dmrfit(X[, 1, drop = FALSE]), "at least two variables")
+expect_error(dmrfit(X, control = list(mc_draws = 5)), "larger than the number of free parameters \\(18\\)")
+expect_inherits(dmrfit(X, control = list(mc_draws = 5), ghw = "sample"), "dmrfit") # not used
+
