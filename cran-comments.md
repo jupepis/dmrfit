@@ -1,32 +1,25 @@
 ## Update
 
-This update follows version 0.1.0 closely because it fixes a bug that makes constrained fits fail.
+Version 0.2.0 brings the Bayesian methods in line with the revised accompanying paper.
 
-This is a bug-fix update of version 0.1.0. Constrained fits, `dmrfit(data, structure = )`, could fail and return NULL
-for some network structures, because the trust-region step produced NaN values. The step is now computed on the free
-parameters only. Regression tests were added. Unconstrained fits give the same results as in version 0.1.0.
-
-The default initial step size of the adaptive sampler in `dmrfit_bayes()` is also changed, from 0.1 to 1.0, the value
-used in the accompanying paper.
-
-The Savage-Dickey Bayes factors of `dmrfit()` and `dmrfit_bayes()` are now more stable across seeds: when few
-posterior draws lie near zero, the density at zero is estimated from a normal approximation of the draws, instead of a
-kernel estimate from those few draws or a floor.
-
-The update also removes the compiler warnings in `src/priors.cpp` (-Wself-assign-overloaded) reported by the CRAN
-checks of version 0.1.0 on r-release-macos-x86_64, r-oldrel-macos-arm64 and r-oldrel-macos-x86_64.
+* `dmrfit_bayes(method = "core")` samples a new posterior: the pseudo-likelihood alone is rescaled, and the prior is
+  placed on the rescaled parameters.
+* The Godambe-Huber-White covariance is estimated under the fitted model by default, with the new argument `ghw`
+  (`ghw = "sample"` gives the estimate of version 0.1.x).
+* The argument `scale` of `dmrfit_bayes()` and its method `"adacore"` are removed.
+* Bug fixes: a constant column no longer terminates the R session, and networks of two variables or with fewer response
+  patterns than parameters can be fitted.
 
 ## Test environments
 
-* local: macOS 26.6 (aarch64), R 4.5.2
-* GitHub Actions: Windows (R release), Ubuntu (R devel, release, oldrel-1)
-* win-builder: R devel
+* local: macOS 27.2 (aarch64), R 4.5.2
 
 ## R CMD check results
 
 0 errors | 0 warnings | 1 note
 
-* Days since last update: the update fixes a bug in constrained fits (see above).
+* Possibly invalid URL: https://orcid.org/0000-0001-5204-3326 (status 403). The link is correct, and the server refuses
+  automated requests.
 
 ## Reverse dependencies
 
