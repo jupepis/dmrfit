@@ -455,10 +455,10 @@ double fishermala_core_log_acceptance_ratio(const arma::vec& beta_current,
 
     // --- Calculate log-proposal (on CoRe scale) --- (fast way to calculate without inverting vcov matrix - Proposition 1 from Michalis Titsias)
     arma::vec step_current = beta_current - beta_proposed - ((sigma2_R / 4.0) * (R_n * (R_n.t() * core_gradient_proposed)));
-    double h_eta_current = arma::dot(step_current, core_gradient_proposed);
+    double h_beta_current = arma::dot(step_current, core_gradient_proposed);
     arma::vec step_proposed = beta_proposed - beta_current - ((sigma2_R / 4.0) * (R_n * (R_n.t() * core_gradient_current)));
-    double h_eta_proposed = arma::dot(step_proposed, core_gradient_current);
-    double log_proposal = 0.5 * (h_eta_current - h_eta_proposed);
+    double h_beta_proposed = arma::dot(step_proposed, core_gradient_current);
+    double log_proposal = 0.5 * (h_beta_current - h_beta_proposed);
 
     // --- Calculate log-likelihood difference between current and proposed parameters (on original scale) ---
     double loglik_data = arma::accu((eta_proposed - eta_current) % obs_stats) + logZ_ratio; // logZ_ratio is calcualted on the original scale (eta)

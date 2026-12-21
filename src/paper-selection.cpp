@@ -50,6 +50,11 @@ struct SpikeSlabPrior {
                                -interactions / tau2);
     }
     // probability of inclusion q given each interaction, and 1 - q (both computed directly, for the Bayes factors)
+    // With b = beta_ij, w = inclusion_prob (prior inclusion probability), tau^2_0 = tau2_spike and tau^2_1 = tau2_slab:
+    //     q_ij = w N(b; 0, tau^2_1) / [ w N(b; 0, tau^2_1) + (1 - w) N(b; 0, tau^2_0) ] --> probability the edge is included given the current value of beta_ij
+    // and on the log odds scale, as computed below:
+    //     log[q_ij / (1 - q_ij)] = logit(w) + 0.5 log(tau^2_0 / tau^2_1) + 0.5 b^2 (1 / tau^2_0 - 1 / tau^2_1)
+    // The data do not enter: given beta, the likelihood does not depend on the indicators
     void inclusion(const arma::vec &x, arma::vec &q, arma::vec &one_minus_q) const {
         const arma::vec interactions = x.tail(n_interactions);
         const arma::vec log_odds = logit_w + 0.5 * arma::log(tau2_spike / tau2_slab) +
