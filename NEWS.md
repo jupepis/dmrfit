@@ -1,6 +1,6 @@
-# dmrfit (development version)
+# dmrfit 0.2.0
 
-* `dmrfit_bayes(method = "core")` now targets the coordinate-rescaled pseudo-posterior of the revised paper: only the
+* `dmrfit_bayes(method = "core")` now targets the CoRe posterior of the revised paper: only the
   pseudo-likelihood is rescaled, around the maximum pseudo-likelihood estimate, and the prior is placed on the
   rescaled parameters. Before, the whole pseudo-posterior was rescaled around its mode. Draws differ from 0.1.x.
 * The `scale` argument of `dmrfit_bayes()` has been removed, together with `"mch"` and `"rm"`.
@@ -17,6 +17,8 @@
   outside 0.4 to 0.8. With `method = "dmh"` the default run takes about three times longer.
 * The Savage-Dickey Bayes factors of `dmrfit()` come from the new CoRe posterior, the one `dmrfit_bayes()` samples by
   default. The importance sampling proposal is centered at its Laplace approximation.
+* The sampler of `dmrfit_bayes()` adapts its step size and preconditioner during burn-in only, and keeps them fixed for
+  the draws that are kept. Before, the adaptation never stopped.
 * `dmrfit_bayes(method = "adacore")` has been removed. Use `method = "core"`, the default.
 * `dmrfit()` and `dmrfit_bayes()` now stop with an error naming the column(s) when a variable is constant after
   listwise deletion. Before, a constant column terminated the R session. They also stop with a clear message when no

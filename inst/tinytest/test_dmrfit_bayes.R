@@ -90,7 +90,7 @@ expect_equal(fit_12$burnin, 15 * length(fit_12$argument))
 
 # --- the posterior targeted by the fit is stated by print() and summary()
 expect_stdout(print(fits$exact), "full-likelihood posterior")
-expect_stdout(print(summary(fits$core)), "coordinate-rescaled pseudo-posterior")
+expect_stdout(print(summary(fits$core)), "CoRe")
 # labels of the methods and scales not run above
 expect_true(grepl("double Metropolis-Hastings", dmrfit:::.method_label("dmh", "ghw")))
 expect_true(grepl("adapted during burn-in", dmrfit:::.method_label("adacore", "ghw")))

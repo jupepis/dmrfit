@@ -182,7 +182,7 @@
 
 
 #' core_scales (internal)
-#' @description Anchor and rescaling factors of the coordinate-rescaled (CoRe) pseudo-posterior, whose target is the
+#' @description Anchor and rescaling factors of the coordinate rescaling (CoRe) posterior, whose target is the
 #'   pseudo-likelihood at eta(beta) = eta_star + A^-1 (beta - eta_star), A = new_scale %*% current_scale, times the prior
 #'   on beta. Both factors use the likelihood only. The anchor eta_star is the maximum pseudo-likelihood estimate,
 #'   computed without the prior from the pseudo-posterior mode. When it does not exist (optimizer error, non-finite
@@ -258,7 +258,7 @@
 
 
 #' core_laplace (internal)
-#' @description Mode and covariance of the Laplace approximation of the CoRe pseudo-posterior of the free parameters,
+#' @description Mode and covariance of the Laplace approximation of the CoRe posterior of the free parameters,
 #'   found by Newton steps (with step halving) from the anchor, where the rescaled pseudo-likelihood has its maximum. The
 #'   curvature of the prior is set to zero where the Cauchy log density is convex, so that the precision stays positive
 #'   definite. Used as the proposal of the importance sampling step of dmrfit().

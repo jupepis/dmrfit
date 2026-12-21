@@ -34,7 +34,7 @@ dmrfit(
 
 \item{with_prior}{logical, whether to include the prior in the optimization: a Beta-Prime prior on the thresholds and a Cauchy prior on the pairwise interactions. Default is FALSE.}
 
-\item{savage_dickey}{logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate-rescaled (CoRe) pseudo-posterior, the posterior that \code{\link{dmrfit_bayes}} samples by default: the pseudo-likelihood is rescaled around its maximum to the Godambe-Huber-White (GHW) covariance (see \code{ghw}), which corrects its underestimated posterior variability, and the prior is placed on the rescaled parameters. The proposal is a multivariate t around the Laplace approximation of this posterior. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.}
+\item{savage_dickey}{logical, whether to compute the Savage-Dickey density ratio Bayes factor for each pairwise interaction via Bayesian Sampling Importance Resampling (BSIR) from the coordinate rescaling (CoRe) posterior, the one \code{\link{dmrfit_bayes}} samples by default: the pseudo-likelihood is rescaled around its maximum to the Godambe-Huber-White (GHW) covariance (see \code{ghw}), which corrects its underestimated posterior variability, and the prior is placed on the rescaled parameters. The proposal is a multivariate t around the Laplace approximation of this posterior. The posterior density of an interaction at zero is a Gaussian kernel estimate from the resampled draws, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}. Only available when \code{with_prior = TRUE}. Default is FALSE.}
 
 \item{M}{number of draws resampled in the BSIR step (default is 1000). Only used when \code{savage_dickey = TRUE}.}
 
@@ -80,7 +80,7 @@ size (\code{savage_dickey}) and the point around which the pseudo-likelihood was
 Fits a discrete Markov random field (Ising or ordinal) through the pseudo-likelihood. The estimates
 maximize the pseudo-likelihood, or the pseudo-posterior with \code{with_prior = TRUE}, and are obtained with a
 trust region algorithm; the standard errors come from the Godambe-Huber-White (GHW, or sandwich) estimator. Optionally, Savage-Dickey
-Bayes factors are computed for each pairwise interaction from the coordinate-rescaled pseudo-posterior (Arena and
+Bayes factors are computed for each pairwise interaction from the coordinate rescaling (CoRe) posterior (Arena and
 Marsman, 2026).
 }
 \details{

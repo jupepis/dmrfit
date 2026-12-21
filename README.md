@@ -14,7 +14,7 @@
 
 <br />
 
-`dmrfit` estimates discrete Markov Random Fields, both Ising models (Ising, 1925) and Ordinal Markov Random Fields (Marsman et al., 2025), through the pseudo-likelihood. It offers a frequentist route, with point estimates from a trust region algorithm and robust standard errors, and a Bayesian route, in which the pseudo-posterior is corrected with coordinate rescaling (CoRe; Arena and Marsman, 2026). Point estimation supports both full network estimation, where all edges are included, and constrained network estimation, where only a specified subset of edges is considered.
+`dmrfit` estimates discrete Markov Random Fields, both Ising models (Ising, 1925) and Ordinal Markov Random Fields (Marsman et al., 2025), through the pseudo-likelihood. It offers a frequentist route, with point estimates from a trust region algorithm and robust standard errors, and a Bayesian route, in which the pseudo-likelihood is corrected with coordinate rescaling (CoRe; Arena and Marsman, 2026). Point estimation supports both full network estimation, where all edges are included, and constrained network estimation, where only a specified subset of edges is considered.
 
 <br />
 
@@ -24,11 +24,11 @@
 - Maximum pseudo-likelihood estimation, or maximum a posteriori estimation with `with_prior = TRUE` (Beta-Prime prior on the thresholds, Cauchy prior on the pairwise interactions), through a trust region algorithm (Fletcher, 1987; Nocedal and Wright, 1999).
 - Robust standard errors from the Godambe-Huber-White (GHW, or sandwich) estimator, model-based by default (`ghw = "model"`) or from the observed data (`ghw = "sample"`), with Wald intervals, and with `lrt_intervals = TRUE` profile likelihood-ratio intervals adjusted for the pseudo-likelihood (Geys et al., 1999; Pace et al., 2011), which can be asymmetric when the sample size is small relative to the number of parameters. `confint()` returns either, and `summary()` prints them next to each other.
 - Constrained estimation with `structure`, a P x P adjacency matrix of the edges to include.
-- Savage-Dickey Bayes factors for each pairwise interaction with `savage_dickey = TRUE`, computed by sampling importance resampling from the coordinate-rescaled pseudo-posterior (Skare et al., 2003).
+- Savage-Dickey Bayes factors for each pairwise interaction with `savage_dickey = TRUE`, computed by sampling importance resampling from the CoRe posterior (Skare et al., 2003).
 - Gradient, Hessian and pseudo-likelihood evaluations parallelized over `ncores`, with the same results for any number of cores.
 
 **`dmrfit_bayes()`: posterior sampling**
-- Draws from the coordinate-rescaled pseudo-posterior (`method = "core"`, default; Arena and Marsman, 2026): the pseudo-likelihood is rescaled to the GHW covariance, which corrects the underestimated posterior variability, and the prior is placed on the rescaled parameters. All methods use the Fisher adaptive Metropolis-adjusted Langevin algorithm (FisherMALA; Titsias, 2024).
+- Draws from the CoRe posterior (`method = "core"`, default; Arena and Marsman, 2026): the pseudo-likelihood is rescaled to the GHW covariance, which corrects the underestimated posterior variability, and the prior is placed on the rescaled parameters. All methods use the Fisher adaptive Metropolis-adjusted Langevin algorithm (FisherMALA; Titsias, 2024).
 - `method = "exact"` samples the full-likelihood posterior for small networks, with the normalizing constant computed by enumeration; `method = "dmh"` samples it with the double Metropolis-Hastings algorithm (Liang, 2010), which is much slower.
 - Posterior summaries (means, standard deviations, 95% credible intervals) and Savage-Dickey Bayes factors for each pairwise interaction, computed from the posterior draws; highest posterior density intervals with `confint()`.
 
@@ -70,7 +70,7 @@ fit <- dmrfit(rads2[, items], with_prior = TRUE, savage_dickey = TRUE, lrt_inter
 summary(fit)
 confint(fit)
 
-# Posterior sampling from the coordinate-rescaled pseudo-posterior
+# Posterior sampling from the CoRe posterior
 fit_bayes <- dmrfit_bayes(rads2[, items])
 summary(fit_bayes)
 ```

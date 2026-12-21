@@ -1,7 +1,7 @@
 #' @title Posterior sampling for discrete Markov random fields
 #'
 #' @description Bayesian inference for a discrete Markov random field (Ising or ordinal) by Markov chain Monte Carlo.
-#' By default, the posterior is approximated by the coordinate-rescaled (CoRe) pseudo-posterior of Arena and Marsman
+#' By default, the posterior is approximated by the coordinate rescaling (CoRe) posterior of Arena and Marsman
 #' (2026). The pseudo-likelihood is rescaled around its maximum so that its covariance matches the
 #' Godambe-Huber-White (GHW) covariance, which corrects the underestimated posterior variability of the
 #' pseudo-likelihood, and the prior is placed on the rescaled parameters.
@@ -9,7 +9,7 @@
 #'
 #' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
 #' @param parinit initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.
-#' @param method the sampler: \code{"core"} (default) samples the CoRe pseudo-posterior with a fixed rescaling
+#' @param method the sampler: \code{"core"} (default) samples the CoRe posterior with a fixed rescaling
 #'   matrix; \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
 #'   enumerating all response patterns (only for small networks, see \code{control}); \code{"dmh"} samples the
 #'   posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang, 2010). DMH simulates auxiliary data at every
@@ -635,7 +635,7 @@ print.summary.dmrfit_bayes <- function(x, ...) {
     estimator <- if (is.null(ghw)) "" else paste0(ghw, "-based ")
     if (is.null(method)) return("coordinate-rescaled pseudo-posterior (Godambe-Huber-White covariance)")
     switch(method,
-           core = paste0("coordinate-rescaled pseudo-posterior (",
+           core = paste0("coordinate rescaling (CoRe) posterior (",
                          switch(if (is.null(scale)) "ghw" else scale,
                                 ghw = paste0(estimator, "Godambe-Huber-White covariance"), mch = "Monte Carlo Hessian at the pseudo-posterior mode",
                                 rm = "Monte Carlo Hessian at the Robbins-Monro estimate of the full-posterior mode"), ")"),
