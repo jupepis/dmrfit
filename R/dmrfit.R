@@ -6,7 +6,7 @@
 #' Bayes factors are computed for each pairwise interaction from the coordinate-rescaled pseudo-posterior (Arena and
 #' Marsman, 2026).
 #'
-#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
+#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
 #' @param parinit initial parameter values for the optimization, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.
 #' @param structure network structure, a P x P symmetric matrix with 1 for an edge and 0 for no edge. If NULL (default), the network is fully connected.
 #' @param with_prior logical, whether to include the prior in the optimization: a Beta-Prime prior on the thresholds and a Cauchy prior on the pairwise interactions. Default is FALSE.
@@ -29,7 +29,7 @@
 #'   \code{confint()}.
 #' @param seed random seed for reproducibility of the simulations of \code{ghw = "model"} and of the BSIR step (default is 123). The caller's random number stream is restored on exit.
 #' @param ghw estimator of the Godambe-Huber-White (GHW) covariance behind the standard errors, intervals and Bayes factors: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted at the estimates, estimated from simulated observations (see \code{control}); \code{"sample"} takes them from the observed data, and needs more unique response patterns than free parameters.
-#' @param control a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations, each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.
+#' @param control a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations (more than the number of free parameters), each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.
 #'
 #' @details The likelihood-ratio interval of a parameter \eqn{\theta_k} is based on its profile pseudo-likelihood:
 #' for each value of \eqn{\theta_k}, the other parameters are set to the values that maximize the pseudo-likelihood
@@ -176,17 +176,11 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     # number of cores: the value given by the user, capped at the number of available cores minus one
     ncores <- max(1L, min(as.integer(ncores), parallel::detectCores() - 1L), na.rm = TRUE)
 
-    if (ghw == "sample") {
-        n_free <- if (is.null(structure)) n_pars else n_thresholds + sum(structure[lower.tri(structure)] == 1)
-        .check_sample_ghw(data, P, n_free)
-    }
+    n_free <- if (is.null(structure)) n_pars else n_thresholds + sum(structure[lower.tri(structure)] == 1)
+    if (ghw == "sample") .check_sample_ghw(data, P, n_free) else .check_mc_draws(ctrl$mc_draws, n_free)
 
     # cross-product terms for the pairwise associations
-    cross_product_stats <- t(apply(data,1,function(x) {
-        S <- x%*%t(x)
-        S[lower.tri(S,diag=FALSE)]
-    }))
-    data <- cbind(data, 2.0 * cross_product_stats)
+    data <- cbind(data, 2.0 * .cross_products(data))
 
     if(is.null(structure)) {
         pmles <- suppressWarnings(tryCatch(expr = cpp_optimize(data = data, parinit = parinit, n_categories =  n_categories, P = P, f_term = sqrt(.Machine$double.eps), m_term = sqrt(.Machine$double.eps), n_iter_max = 100, rinit = 1.0, rmax = 10.0, with_prior = with_prior, epsilon = 1e-06, ncores = ncores, thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta, interactions_location = interactions_location, interactions_scale = interactions_scale), error = function(e) {NULL}))

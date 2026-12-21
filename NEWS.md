@@ -9,6 +9,8 @@
   mc_gibbs_iter)`); it replaces the estimate from the observed data, available with `ghw = "sample"`. Standard errors,
   intervals and Bayes factors of `dmrfit()` differ from 0.1.x, and now depend on `seed`.
 * Fits with fewer unique response patterns than parameters no longer fail with "Optimization failed".
+* `dmrfit()` and `dmrfit_bayes()` now fit networks of two variables, which failed with an error about the number of rows.
+  A single variable and a `control$mc_draws` not larger than the number of parameters stop with a clear message.
 * `dmrfit_bayes()` now keeps `nsim = 5000` draws by default (was 1000), and its default `burnin` grows with the number of
   parameters, `max(1000, 15 * d)` (was 1000). Since the adaptation stops after burn-in, a short burn-in leaves larger
   networks badly tuned. New warnings are given for a `burnin` below this value and for an acceptance rate after burn-in

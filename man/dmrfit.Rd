@@ -26,7 +26,7 @@ dmrfit(
 )
 }
 \arguments{
-\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
+\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
 
 \item{parinit}{initial parameter values for the optimization, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.}
 
@@ -66,7 +66,7 @@ and the likelihood-ratio intervals, so that both are at the same level. It is al
 
 \item{ghw}{estimator of the Godambe-Huber-White (GHW) covariance behind the standard errors, intervals and Bayes factors: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted at the estimates, estimated from simulated observations (see \code{control}); \code{"sample"} takes them from the observed data, and needs more unique response patterns than free parameters.}
 
-\item{control}{a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations, each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.}
+\item{control}{a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations (more than the number of free parameters), each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.}
 }
 \value{
 an object of class \code{dmrfit}, a list including the estimates (\code{argument}), the value, gradient,

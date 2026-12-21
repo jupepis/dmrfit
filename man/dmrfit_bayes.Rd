@@ -24,7 +24,7 @@ dmrfit_bayes(
 )
 }
 \arguments{
-\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
+\item{data}{data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).}
 
 \item{parinit}{initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.}
 
@@ -67,7 +67,7 @@ far from the 0.574 that the step size is adapted to.}
 \item{control}{a list of tuning settings, each with a default: \code{adaptive_stage} (500) iterations of the
 initial adaptive stage; \code{max_states} (1e6) largest number of response patterns for \code{method = "exact"};
 \code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs iterations per iteration of
-\code{method = "dmh"}; \code{mc_draws} (1e5) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
+\code{method = "dmh"}; \code{mc_draws} (1e5, more than the number of parameters) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
 iterations for \code{ghw = "model"}.}
 
 \item{scale}{removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.}

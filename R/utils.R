@@ -74,12 +74,15 @@
 
 
 #' check_categories (internal)
-#' @description Stops when no rows are left after the listwise deletion, or when a variable is constant: each variable
-#'   needs at least two observed categories (a constant column would abort the R session in the C++ code).
+#' @description Stops when data has fewer than two variables (the model describes associations between variables), when
+#'   no rows are left after the listwise deletion, or when a variable is constant: each variable needs at least two
+#'   observed categories (a constant column would abort the R session in the C++ code).
 #' @param data numeric data matrix without missing values
 #' @return NULL, invisibly
 #' @noRd
 .check_categories <- function(data) {
+    if (ncol(data) < 2)
+        stop("data must have at least two variables (columns).", call. = FALSE)
     if (nrow(data) == 0)
         stop("No rows are left in data after removing the rows with missing values.", call. = FALSE)
     constant <- which(apply(data, 2, function(x) min(x) == max(x)))
@@ -87,6 +90,32 @@
         stop("Constant column(s) in data: ", paste(.column_labels(data, constant), collapse = ", "),
              ". Each variable needs at least two observed categories after removing the rows with missing values.",
              call. = FALSE)
+    return(invisible(NULL))
+}
+
+
+#' cross_products (internal)
+#' @description Products x_i x_j of all pairs of variables, one column per pair in lower-triangle order (column-major),
+#'   the order of the interaction parameters.
+#' @param data numeric data matrix
+#' @return a matrix with one row per row of data and P (P - 1) / 2 columns
+#' @noRd
+.cross_products <- function(data) {
+    P <- ncol(data)
+    pairs <- which(lower.tri(matrix(0, P, P)), arr.ind = TRUE)
+    unname(data[, pairs[, 1], drop = FALSE] * data[, pairs[, 2], drop = FALSE])
+}
+
+
+#' check_mc_draws (internal)
+#' @description The model-based GHW covariance needs more simulated observations than free parameters.
+#' @param mc_draws number of simulated observations
+#' @param n_free number of free parameters
+#' @return NULL, invisibly
+#' @noRd
+.check_mc_draws <- function(mc_draws, n_free) {
+    if (!is.numeric(mc_draws) || length(mc_draws) != 1 || is.na(mc_draws) || mc_draws <= n_free)
+        stop("control$mc_draws must be a number larger than the number of free parameters (", n_free, ").", call. = FALSE)
     return(invisible(NULL))
 }
 

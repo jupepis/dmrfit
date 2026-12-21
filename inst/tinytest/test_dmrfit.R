@@ -234,3 +234,21 @@ fit_sep <- withCallingHandlers(dmrfit(X_sep, with_prior = TRUE, savage_dickey = 
 expect_true(any(grepl("does not exist or is unstable", warned)))
 expect_equal(fit_sep$anchor, "pseudo-posterior mode")
 expect_true(all(is.finite(fit_sep$savage_dickey$bf_01[c("theta[3,1]", "theta[3,2]")])))
+
+# --- two variables: one interaction, also with a prior, Bayes factor and lrt intervals
+two <- dmrfit(X[, 1:2], with_prior = TRUE, savage_dickey = TRUE, lrt_intervals = TRUE)
+expect_equal(names(two$argument), c(paste0("mu[1,", 1:3, "]"), paste0("mu[2,", 1:3, "]"), "theta[2,1]"))
+expect_true(all(is.finite(two$argument)) && all(diag(two$utils$HW) > 0))
+expect_equal(length(two$savage_dickey$bf_01), 1L)
+expect_stdout(print(summary(two)))
+expect_equal(dim(confint(two)), c(7L, 2L))
+# the estimates of two binary variables are those of the logistic regression of one on the other
+B <- (as.matrix(X[, 1:2]) > 1) * 1L
+logistic <- glm(B[, 1] ~ B[, 2], family = binomial)
+expect_equal(unname(dmrfit(B)$argument["theta[2,1]"]), unname(coef(logistic)[2]), tolerance = 1e-4)
+
+# --- one variable and too few simulated observations stop with a clear message
+expect_error(dmrfit(X[, 1, drop = FALSE]), "at least two variables")
+expect_error(dmrfit(X, control = list(mc_draws = 5)), "larger than the number of free parameters \\(18\\)")
+expect_inherits(dmrfit(X, control = list(mc_draws = 5), ghw = "sample"), "dmrfit") # not used
+

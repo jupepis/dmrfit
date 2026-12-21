@@ -133,3 +133,22 @@ ci <- confint(fits$core, parm = c("mu[1,1]", "theta[2,1]"), level = 0.9)
 expect_equal(unname(ci[2, ]), dmrfit:::.hdi(fits$core$draws["theta[2,1]", ], 0.9))
 expect_equal(nrow(confint(fits$core)), nrow(fits$core$draws))
 
+# --- two variables, with every method, and the plots
+two <- list(core = suppressWarnings(dmrfit_bayes(X[, 1:2], nsim = 600, progress = FALSE)),
+            exact = suppressWarnings(dmrfit_bayes(X[, 1:2], method = "exact", nsim = 600, progress = FALSE)),
+            dmh = suppressWarnings(dmrfit_bayes(X[, 1:2], method = "dmh", nsim = 100, control = list(dmh_aux = 300),
+                                                progress = FALSE)))
+for (k in names(two)) {
+    expect_equal(nrow(two[[k]]$draws), 7L, info = k)
+    expect_equal(length(two[[k]]$savage_dickey$bf_01), 1L, info = k)
+}
+pdf(NULL)
+for (type in c("network", "bf", "trace", "density", "intervals", "centrality")) {
+    expect_silent(plot(two$core, type = type), info = type)
+}
+dev.off()
+
+# --- one variable and too few simulated observations stop with a clear message
+expect_error(dmrfit_bayes(X[, 1, drop = FALSE]), "at least two variables")
+expect_error(dmrfit_bayes(X, control = list(mc_draws = 12)), "larger than the number of free parameters \\(12\\)")
+

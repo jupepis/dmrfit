@@ -7,7 +7,7 @@
 #' pseudo-likelihood, and the prior is placed on the rescaled parameters.
 #' All samplers use the Fisher adaptive Metropolis-adjusted Langevin algorithm (FisherMALA; Titsias, 2024).
 #'
-#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
+#' @param data data matrix, with rows as samples and columns as variables. Each variable should be rescaled to the range of 0 to m-1, where m is the number of categories for that variable. The baseline category is always the minimum value in the variable. At least two variables are needed. The internal processing will check if the variables are rescaled and will rescale them if necessary. If there are any NAs in the data, they will be removed before optimization (listwise deletion).
 #' @param parinit initial parameter values for the optimization that finds the pseudo-posterior mode, a vector of length equal to the number of parameters in the model, \code{sum(n_categories - 1) + P * (P - 1) / 2}, where \code{P} is the number of variables. If NULL (default), a vector of zeros.
 #' @param method the sampler: \code{"core"} (default) samples the CoRe pseudo-posterior with a fixed rescaling
 #'   matrix; \code{"exact"} samples the posterior based on the full likelihood, whose normalizing constant is computed by
@@ -36,7 +36,7 @@
 #' @param control a list of tuning settings, each with a default: \code{adaptive_stage} (500) iterations of the
 #'   initial adaptive stage; \code{max_states} (1e6) largest number of response patterns for \code{method = "exact"};
 #'   \code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs iterations per iteration of
-#'   \code{method = "dmh"}; \code{mc_draws} (1e5) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
+#'   \code{method = "dmh"}; \code{mc_draws} (1e5, more than the number of parameters) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
 #'   iterations for \code{ghw = "model"}.
 #' @param scale removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.
 #'
@@ -172,15 +172,13 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
     # number of cores: the value given by the user, capped at the number of available cores minus one
     ncores <- max(1L, min(as.integer(ncores), parallel::detectCores() - 1L), na.rm = TRUE)
 
-    if (method == "core" && ghw == "sample") .check_sample_ghw(data, P, n_pars)
+    if (method == "core") {
+        if (ghw == "sample") .check_sample_ghw(data, P, n_pars) else .check_mc_draws(ctrl$mc_draws, n_pars)
+    }
 
     # cross-product terms for the pairwise associations
     data_raw <- data # the P variables only (input of the samplers)
-    cross_product_stats <- t(apply(data,1,function(x) {
-        S <- x%*%t(x)
-        S[lower.tri(S,diag=FALSE)]
-    }))
-    data <- cbind(data, 2.0 * cross_product_stats)
+    data <- cbind(data, 2.0 * .cross_products(data))
 
     # finding the PMLEs via optimization of the pseudo-likelihood with trust region method
     pmles <- suppressWarnings(tryCatch(expr = cpp_optimize(data = data, parinit = parinit, n_categories =  n_categories, P = P, f_term = sqrt(.Machine$double.eps), m_term = sqrt(.Machine$double.eps), n_iter_max = 100, rinit = 1.0, rmax = 10.0, with_prior = TRUE, epsilon = 1e-06, ncores = ncores, thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta, interactions_location = interactions_location, interactions_scale = interactions_scale), error = function(e) {NULL}))
