@@ -108,10 +108,8 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "ex
         warning("sigma2 must be positive. It is reset to 1.0.")
     }
 
-    # check if data is a matrix, if not convert it to a matrix
-    if(!is.matrix(data)) {
-        data <- as.matrix(data)
-    }
+    # check that the variables are numeric and convert data to a matrix if necessary
+    data <- .as_numeric_matrix(data)
 
      # remove NAs from data if any exist
     data <- data[!is.na(rowSums(data)), , drop = FALSE]
@@ -120,6 +118,9 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "adacore", "ex
     if(any(data < 0) || any(data != floor(data))) {
         stop("All values in data must be non-negative integers.")
     }
+
+    # check that rows are left and that every variable has at least two observed categories
+    .check_categories(data)
 
     # rescale the data to the range of 0 to m-1 if necessary
     for(i in 1:ncol(data)) {

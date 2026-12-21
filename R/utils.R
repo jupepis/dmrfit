@@ -32,3 +32,60 @@
     d <- stats::density(y)
     return(d$x[which.max(d$y)])
 }
+
+
+#' column_labels (internal)
+#' @description Labels of the columns of the data used in error messages: the quoted column name, or the column number
+#'   when the column has no name.
+#' @param data data matrix or data frame
+#' @param idx indices of the columns to label
+#' @return a character vector with one label for each index
+#' @noRd
+.column_labels <- function(data, idx) {
+    nm <- if (is.null(colnames(data))) character(length(idx)) else colnames(data)[idx]
+    return(ifelse(is.na(nm) | !nzchar(nm), paste("column", idx), paste0("'", nm, "'")))
+}
+
+
+#' as_numeric_matrix (internal)
+#' @description Converts the data to a matrix and stops when a variable is not numeric (or logical). Data frames are
+#'   checked column by column before the conversion, where a single factor or character column would turn the whole
+#'   matrix into text.
+#' @param data data matrix or data frame, as given by the user
+#' @return a numeric or logical matrix
+#' @noRd
+.as_numeric_matrix <- function(data) {
+    is_valid <- function(x) is.numeric(x) || is.logical(x)
+    if (is.data.frame(data)) {
+        bad <- which(!vapply(data, is_valid, logical(1)))
+        if (length(bad)) {
+            classes <- vapply(bad, function(j) class(data[[j]])[1], character(1))
+            stop("All variables in data must be numeric. Non-numeric column(s): ",
+                 paste0(.column_labels(data, bad), " (", classes, ")", collapse = ", "),
+                 ". Recode their categories as non-negative integers, following the order of the categories.", call. = FALSE)
+        }
+    }
+    if (!is.matrix(data)) data <- as.matrix(data)
+    if (!is_valid(data))
+        stop("All variables in data must be numeric, but data is of type ", typeof(data),
+             ". Recode the categories as non-negative integers, following the order of the categories.", call. = FALSE)
+    return(data)
+}
+
+
+#' check_categories (internal)
+#' @description Stops when no rows are left after the listwise deletion, or when a variable is constant: each variable
+#'   needs at least two observed categories (a constant column would abort the R session in the C++ code).
+#' @param data numeric data matrix without missing values
+#' @return NULL, invisibly
+#' @noRd
+.check_categories <- function(data) {
+    if (nrow(data) == 0)
+        stop("No rows are left in data after removing the rows with missing values.", call. = FALSE)
+    constant <- which(apply(data, 2, function(x) min(x) == max(x)))
+    if (length(constant))
+        stop("Constant column(s) in data: ", paste(.column_labels(data, constant), collapse = ", "),
+             ". Each variable needs at least two observed categories after removing the rows with missing values.",
+             call. = FALSE)
+    return(invisible(NULL))
+}

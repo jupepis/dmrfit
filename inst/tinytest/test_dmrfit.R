@@ -13,6 +13,25 @@ expect_error(dmrfit(X, structure = diag(3)), "square matrix")
 S_asym <- matrix(1, 4, 4); S_asym[1, 2] <- 0
 expect_error(dmrfit(X, structure = S_asym), "symmetric")
 expect_error(dmrfit(X, structure = matrix(2, 4, 4)), "only 0s and 1s")
+# constant columns stop with an error that names them (or numbers them when they have no name)
+X_const <- cbind(as.matrix(X), C1 = 1L, C2 = 0L)
+expect_error(dmrfit(X_const), "Constant column\\(s\\) in data: 'C1', 'C2'\\.")
+expect_error(dmrfit(unname(X_const)), "Constant column\\(s\\) in data: column 5, column 6\\.")
+expect_error(dmrfit(as.data.frame(X_const)), "Constant column\\(s\\) in data: 'C1', 'C2'\\.")
+# a column that becomes constant after the listwise deletion of the rows with NAs
+X_na <- cbind(as.matrix(X), C1 = c(2L, rep(1L, nrow(X) - 1L)))
+X_na[1, 1] <- NA
+expect_error(dmrfit(X_na), "Constant column\\(s\\) in data: 'C1'\\.")
+expect_error(dmrfit(X_na[1, , drop = FALSE]), "No rows are left")
+# factor and character variables
+X_text <- as.data.frame(X)
+X_text$D6 <- factor(X_text$D6)
+X_text$D8 <- as.character(X_text$D8)
+expect_error(dmrfit(X_text), "Non-numeric column\\(s\\): 'D6' \\(factor\\), 'D8' \\(character\\)\\.")
+expect_error(dmrfit(matrix(as.character(as.matrix(X)), nrow(X))), "data is of type character")
+# logical variables are accepted as binary data
+expect_inherits(dmrfit(as.matrix(X) > 1), "dmrfit")
+expect_inherits(dmrfit(as.data.frame(as.matrix(X) > 1)), "dmrfit")
 
 # --- point estimates: named vector, thresholds first, then the interactions in lower-triangle order
 fit <- dmrfit(X, with_prior = TRUE)

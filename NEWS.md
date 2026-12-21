@@ -1,3 +1,11 @@
+# dmrfit (development version)
+
+* `dmrfit()` and `dmrfit_bayes()` now stop with an error naming the column(s) when a variable is constant after
+  listwise deletion. Before, a constant column terminated the R session. They also stop with a clear message when no
+  rows are left after listwise deletion.
+* Factor, character and other non-numeric columns now give an error that names them, instead of
+  `'x' must be numeric or complex`.
+
 # dmrfit 0.1.1
 
 * Constrained fits, `dmrfit(data, structure = )`, no longer fail and return NULL ("Optimization failed") for some
