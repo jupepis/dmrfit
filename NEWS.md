@@ -9,6 +9,10 @@
   mc_gibbs_iter)`); it replaces the estimate from the observed data, available with `ghw = "sample"`. Standard errors,
   intervals and Bayes factors of `dmrfit()` differ from 0.1.x, and now depend on `seed`.
 * Fits with fewer unique response patterns than parameters no longer fail with "Optimization failed".
+* `dmrfit_bayes()` now keeps `nsim = 5000` draws by default (was 1000), and its default `burnin` grows with the number of
+  parameters, `max(1000, 15 * d)` (was 1000). Since the adaptation stops after burn-in, a short burn-in leaves larger
+  networks badly tuned. New warnings are given for a `burnin` below this value and for an acceptance rate after burn-in
+  outside 0.4 to 0.8. With `method = "dmh"` the default run takes about three times longer.
 * The Savage-Dickey Bayes factors of `dmrfit()` come from the new CoRe posterior, the one `dmrfit_bayes()` samples by
   default. The importance sampling proposal is centered at its Laplace approximation.
 * `dmrfit_bayes(method = "adacore")` has been removed. Use `method = "core"`, the default.

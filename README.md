@@ -71,7 +71,7 @@ summary(fit)
 confint(fit)
 
 # Posterior sampling from the coordinate-rescaled pseudo-posterior
-fit_bayes <- dmrfit_bayes(rads2[, items], nsim = 5000, burnin = 1000)
+fit_bayes <- dmrfit_bayes(rads2[, items])
 summary(fit_bayes)
 ```
 

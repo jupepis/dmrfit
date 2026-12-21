@@ -204,7 +204,7 @@ how many Bayes factors use this approximation.
 pseudo-posterior, which has the location of the pseudo-posterior and the scale of the GHW covariance.
 
 ```{r}
-fit_bayes <- dmrfit_bayes(X, nsim = 10000, burnin = 1000, progress = FALSE)
+fit_bayes <- dmrfit_bayes(X, nsim = 10000, progress = FALSE)
 ```
 
 We first assess the convergence and mixing of the chain. The trace plot shows the draws of the
@@ -283,8 +283,8 @@ direct check of the approximation, here on the first five items ($4^5 = 1{,}024$
 
 ```{r}
 five <- items[1:5]
-fit_core <- dmrfit_bayes(rads2[, five], nsim = 5000, burnin = 1000, progress = FALSE)
-fit_exact <- dmrfit_bayes(rads2[, five], method = "exact", nsim = 5000, burnin = 1000, progress = FALSE)
+fit_core <- dmrfit_bayes(rads2[, five], progress = FALSE)
+fit_exact <- dmrfit_bayes(rads2[, five], method = "exact", progress = FALSE)
 sd_ratio <- apply(fit_core$draws, 1, sd) / apply(fit_exact$draws, 1, sd)
 summary(sd_ratio)
 ```

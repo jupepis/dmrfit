@@ -19,8 +19,12 @@
 #'   pseudo-likelihood: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted
 #'   at the pseudo-posterior mode, estimated from simulated observations (see \code{control}); \code{"sample"} takes them
 #'   from the observed data, and needs more unique response patterns than parameters.
-#' @param nsim number of posterior draws kept after burn-in. Default is 1000.
-#' @param burnin number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. Default is 1000.
+#' @param nsim number of posterior draws kept after burn-in. Default is 5000.
+#' @param burnin number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. The
+#'   step size and the preconditioner of FisherMALA are adapted during these iterations only, and larger networks need more
+#'   of them. The default (\code{NULL}) is \code{max(1000, 15 * d)}, where \code{d} is the number of parameters; a
+#'   smaller value gives a warning. A warning is also given when the acceptance rate after burn-in is outside 0.4 to 0.8,
+#'   far from the 0.574 that the step size is adapted to.
 #' @param ncores number of cores used to compute the gradient, Hessian and pseudo-likelihood in parallel when finding the pseudo-posterior mode. It is capped at the number of available cores minus one, and has no effect when the package was built without OpenMP support. Default is 1.
 #' @param thresholds_alpha alpha parameter for the Beta-Prime prior on thresholds (default is 0.5).
 #' @param thresholds_beta beta parameter for the Beta-Prime prior on thresholds (default is 0.5).
@@ -36,7 +40,7 @@
 #'   iterations for \code{ghw = "model"}.
 #' @param scale removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.
 #'
-#' @return an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method (\code{method}), for \code{method = "core"} the covariance estimator (\code{ghw}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
+#' @return an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the number of burn-in iterations (\code{burnin}), the sampling method (\code{method}), for \code{method = "core"} the covariance estimator (\code{ghw}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
 #'
 #' @references Arena, G. and Marsman, M. (2026). Bayesian inference for discrete Markov random fields through
 #' coordinate rescaling. arXiv preprint. \doi{10.48550/arXiv.2601.17205}
@@ -61,17 +65,17 @@
 #' P <- 3
 #' prob <- c(0.2, 0.5, 0.3)[rep(1:P, each = n)]
 #' data <- matrix(rbinom(n * P, size = 1, prob = prob), nrow = n, ncol = P)
-#' fit <- dmrfit_bayes(data = data, nsim = 500, burnin = 500, progress = FALSE)
+#' fit <- dmrfit_bayes(data = data, progress = FALSE)
 #' fit
 #' summary(fit)
 #'
 #' # small network: the exact posterior is also available
-#' fit_exact <- dmrfit_bayes(data = data, method = "exact", nsim = 500, burnin = 500, progress = FALSE)
+#' fit_exact <- dmrfit_bayes(data = data, method = "exact", progress = FALSE)
 #' summary(fit_exact)
 #'
 #' @export
 #'
-dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"), ghw = c("model", "sample"), nsim = 1e03, burnin = 1e03, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list(), scale) {
+dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"), ghw = c("model", "sample"), nsim = 5000, burnin = NULL, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list(), scale) {
 
     # save the matched call for print and summary methods
     cl <- match.call()
@@ -138,6 +142,17 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
     n_thresholds <- sum(n_categories - 1)
     n_interactions <- P * (P - 1) / 2
     n_pars <- n_thresholds + n_interactions
+
+    # --- Burn-in: the step size and the preconditioner are adapted until its end and frozen afterwards, and the number of
+    # iterations this takes grows with the number of parameters ---
+    burnin_recommended <- max(1000, 15 * n_pars)
+    if (is.null(burnin)) {
+        burnin <- burnin_recommended
+    } else if (burnin < burnin_recommended) {
+        warning("burnin = ", burnin, " is smaller than the ", burnin_recommended, " iterations recommended for ", n_pars,
+                " parameters: the sampler may not be tuned when its adaptation stops. Leave 'burnin' unset to use the ",
+                "recommended number.")
+    }
 
     # --- Exact sampling enumerates all response patterns: only for small networks ---
     n_states <- prod(as.numeric(n_categories))
@@ -228,6 +243,7 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
     pmles$structure <- NULL
     pmles$ncores <- ncores
     pmles$acceptance <- out$acceptance
+    pmles$burnin <- burnin
     pmles$seconds_elapsed <- out$seconds_elapsed
     pmles$method <- method
     pmles$ghw <- if (method == "core") ghw # NULL for the other methods
@@ -246,6 +262,13 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
 
     # label the posterior draws
     rownames(out$draws) <- par_names
+
+    # --- Acceptance rate of the kept iterations: far from the target when the adaptation stopped too early ---
+    if (out$acceptance < 0.4 || out$acceptance > 0.8) {
+        warning("The acceptance rate after burn-in is ", round(out$acceptance, 2), ", far from the 0.574 that the step size ",
+                "is adapted to during burn-in: the sampler was not tuned when its adaptation stopped, and the draws may be ",
+                "unreliable. Increase 'burnin'.")
+    }
 
     # posterior summary from MCMC draws
     inter_idx <- (n_thresholds + 1):n_pars

@@ -56,8 +56,8 @@ expect_inherits(suppressWarnings(dmrfit_bayes(X_few, nsim = 50, burnin = 50, pro
 # --- no maximum pseudo-likelihood estimate (B = 1 only when A = 1): anchor at the pseudo-posterior mode, with a warning
 A <- as.integer(X$D3 > 1)
 X_sep <- cbind(A = A, B = A * as.integer(X$D6 > 1), C = as.integer(X$D7 > 1))
-expect_warning(dmrfit_bayes(X_sep, nsim = 50, burnin = 50, progress = FALSE), "does not exist or is unstable")
-fit_sep <- suppressWarnings(dmrfit_bayes(X_sep, nsim = 50, burnin = 50, progress = FALSE))
+expect_warning(dmrfit_bayes(X_sep, nsim = 50, progress = FALSE), "does not exist or is unstable")
+fit_sep <- suppressWarnings(dmrfit_bayes(X_sep, nsim = 50, progress = FALSE))
 expect_equal(fit_sep$anchor, "pseudo-posterior mode")
 
 # --- the progress bar (written to the error stream) is shown by default and not with progress = FALSE
@@ -67,7 +67,26 @@ expect_true(any(grepl("%", bar_with)))
 expect_equal(length(bar_without), 0L)
 
 # --- very short chains: a warning, not an error, when the effective sample size cannot be computed or is small
-expect_warning(dmrfit_bayes(X, nsim = 20, burnin = 10, progress = FALSE, control = list(adaptive_stage = 10)), "Savage-Dickey")
+warnings_of <- function(expr) {
+    messages <- character(0)
+    withCallingHandlers(expr, warning = function(w) {
+        messages <<- c(messages, conditionMessage(w))
+        invokeRestart("muffleWarning")
+    })
+    messages
+}
+short <- warnings_of(dmrfit_bayes(X, nsim = 20, burnin = 10, progress = FALSE, control = list(adaptive_stage = 10)))
+expect_true(any(grepl("Savage-Dickey", short)))
+# chain lengths: burnin below the recommended number and an acceptance rate far from the target each give a warning
+expect_true(any(grepl("smaller than the 1000 iterations recommended for 12 parameters", short)))
+expect_true(any(grepl("acceptance rate after burn-in", short)))
+# the defaults give neither, with 5000 draws and max(1000, 15 * number of parameters) burn-in iterations
+defaults <- warnings_of(fit_default <- dmrfit_bayes(X, progress = FALSE))
+expect_false(any(grepl("burnin|acceptance rate", defaults)))
+expect_equal(ncol(fit_default$draws), 5000L)
+expect_equal(fit_default$burnin, 1000)
+fit_12 <- suppressWarnings(dmrfit_bayes(rads2[, 1:12], nsim = 100, progress = FALSE))
+expect_equal(fit_12$burnin, 15 * length(fit_12$argument))
 
 # --- the posterior targeted by the fit is stated by print() and summary()
 expect_stdout(print(fits$exact), "full-likelihood posterior")
