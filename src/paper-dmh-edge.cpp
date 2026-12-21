@@ -16,18 +16,21 @@
 //   log L(eta) = S' eta - n log Z(eta).
 //
 // L auxiliary draws y_l are made at a parameter eta_0, each from a randomly chosen observation followed by a few Gibbs
-// iterations, as in dmrfit's DMH. With the log-weights lw_l = T(y_l)' (eta - eta_0), the ratio
-// Z(eta') / Z(eta) is estimated by sum_l exp(lw_l(eta')) / sum_l exp(lw_l(eta)), the auxiliary ratio of DMH averaged
-// over the draws (the Monte Carlo Metropolis-Hastings estimator of Liang and Jin, 2013). The evaluations are those of
-// the exact sampler with the draws in place of all response patterns.
+// iterations, as in dmrfit's DMH. With the log-weights lw_l = T(y_l)' (eta - eta_0), normalized to weights w_l, the
+// draws stand for the model at eta. The ratio Z(eta_new) / Z(eta) is estimated as follows:
+// - edge moves, which have one set of draws: sum_l w_l exp(T(y_l)' (eta_new - eta)), the auxiliary ratio of DMH
+//   averaged over the draws (the Monte Carlo Metropolis-Hastings estimator of Liang and Jin, 2013),
+// - block move, which has draws at eta and draws at the proposal eta_new: bridge sampling (Meng and Wong, 1996), see
+//   dmh_fishermala_block_move().
+// The evaluations are those of the exact sampler with the draws in place of all response patterns.
 //
 // One iteration:
 //   (1) edge pass with draws made at the current state: those of the block move of the previous iteration if it was
 //       accepted (they were made at its proposal, which is the current state), new draws otherwise. Each move
 //       reweights them, and new draws are made at the current state when the effective sample size of the weights
 //       falls below L / 2.
-//   (2) FisherMALA block move as in dmrfit's DMH: new draws at the proposal give the gradient there and the ratio of
-//       normalizing constants. If the move is accepted, they become the current draws.
+//   (2) FisherMALA block move as in dmrfit's DMH: new draws at the proposal give the gradient there and, together with
+//       the current draws, the ratio of normalizing constants. If the move is accepted, they become the current draws.
 // So the draws of an edge pass are never older than the pass, and their Monte Carlo error does not carry over from
 // one iteration to the next.
 //
@@ -245,9 +248,26 @@ void dmh_edge_between_move(const EdgeModel& M, ExactState& St, const DMHLine& Lk
 }
 
 // FisherMALA block move as in dmrfit's DMH: the proposal uses the gradient at the current state from the current
-// draws, and new draws at the proposal give the gradient there (for the reverse proposal) and the ratio of
-// normalizing constants. If the move is accepted, the new draws become the current draws (eta_0 = proposal).
-// Returns whether the move was accepted.
+// draws, and new draws at the proposal give the gradient there (for the reverse proposal). If the move is accepted, the
+// new draws become the current draws (eta_0 = proposal). Returns whether the move was accepted.
+//
+// The ratio of normalizing constants uses both sets of draws, by bridge sampling (Meng and Wong, 1996, Statistica
+// Sinica 6, 831-860). For densities p_i = q_i / c_i, i = 1, 2, and any bridge function alpha,
+//
+//   c_1 / c_2 = E_2[q_1 alpha] / E_1[q_2 alpha],
+//
+// because both expectations are the integral of q_1 q_2 alpha, divided by c_2 and c_1. The geometric bridge
+// alpha = (q_1 q_2)^(-1/2) gives their eq. 5.1, c_1 / c_2 = E_2[(q_1 / q_2)^(1/2)] / E_1[(q_2 / q_1)^(1/2)]. Here
+// p_1 is the model of one response pattern x at the proposal eta_new, p_2 the model at the current state eta,
+// q = exp(T(x)' eta) and c = Z. With delta = eta_new - eta, current draws y with weights w and draws y* at the
+// proposal,
+//
+//   Z(eta_new) / Z(eta) = sum_l w_l exp(T(y_l)' delta / 2) / mean_l exp(-T(y*_l)' delta / 2),
+//
+//   log L(eta_new) - log L(eta) = S' delta - n log(Z(eta_new) / Z(eta)).
+//
+// Each set of draws only has to reach the midpoint (eta + eta_new) / 2. The identity assumes draws from the exact
+// model, which draws after a few Gibbs iterations only approximate.
 bool dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St, arma::vec& eta_0,
                                const arma::mat& data, arma::uword L, arma::uword inner_sampler_n_iter,
                                BlockFisherMALA& F, const arma::uvec& A, arma::uword s,
@@ -268,13 +288,17 @@ bool dmh_fishermala_block_move(const EdgeModel& M, ExactData& E, ExactState& St,
     E_new.n = E.n;
     ExactState St_new = St;
     St_new.lw = exact_log_weights(M, E_new, St.psi - eta_proposed);
-    ExactBlockEval current_new = exact_block_eval(M, E_new, St_new, A, no_change);
+    // bridge sampling: the current draws take the step from eta to the midpoint, the draws at the proposal the step
+    // from the midpoint to eta_new
+    ExactBlockEval mid_current = exact_block_eval(M, E, St, A, 0.5 * (y - x));
+    ExactBlockEval mid_new = exact_block_eval(M, E_new, St_new, A, 0.5 * (y - x));
     ExactBlockEval proposed = exact_block_eval(M, E_new, St_new, A, y - x);
 
     BlockEval cur_b, prop_b; // the shared acceptance ratio uses the value and gradient only
-    cur_b.value = current_new.value;
+    // log target ratio (likelihood and priors), the priors at the midpoint cancel
+    cur_b.value = 0.0;
     cur_b.grad = current.grad;
-    prop_b.value = proposed.value;
+    prop_b.value = (mid_current.value - current.value) + (proposed.value - mid_new.value);
     prop_b.grad = proposed.grad;
     double log_a = block_log_acceptance_ratio(F, P, cur_b, prop_b, x, y);
     if(keep_stats){
