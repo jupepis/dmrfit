@@ -22,7 +22,7 @@
 
 **`dmrfit()`: point estimation and Bayes factors**
 - Maximum pseudo-likelihood estimation, or maximum a posteriori estimation with `with_prior = TRUE` (Beta-Prime prior on the thresholds, Cauchy prior on the pairwise interactions), through a trust region algorithm (Fletcher, 1987; Nocedal and Wright, 1999).
-- Robust standard errors from the Godambe-Huber-White (GHW, or sandwich) estimator, with Wald intervals, and with `lrt_intervals = TRUE` profile likelihood-ratio intervals adjusted for the pseudo-likelihood (Geys et al., 1999; Pace et al., 2011), which can be asymmetric when the sample size is small relative to the number of parameters. `confint()` returns either, and `summary()` prints them next to each other.
+- Robust standard errors from the Godambe-Huber-White (GHW, or sandwich) estimator, model-based by default (`ghw = "model"`) or from the observed data (`ghw = "sample"`), with Wald intervals, and with `lrt_intervals = TRUE` profile likelihood-ratio intervals adjusted for the pseudo-likelihood (Geys et al., 1999; Pace et al., 2011), which can be asymmetric when the sample size is small relative to the number of parameters. `confint()` returns either, and `summary()` prints them next to each other.
 - Constrained estimation with `structure`, a P x P adjacency matrix of the edges to include.
 - Savage-Dickey Bayes factors for each pairwise interaction with `savage_dickey = TRUE`, computed by sampling importance resampling from the coordinate-rescaled pseudo-posterior (Skare et al., 2003).
 - Gradient, Hessian and pseudo-likelihood evaluations parallelized over `ncores`, with the same results for any number of cores.

@@ -27,7 +27,9 @@
 #' @param level confidence level of the intervals (default is 0.95): the Wald intervals printed by \code{summary()}
 #'   and the likelihood-ratio intervals, so that both are at the same level. It is also the default level of
 #'   \code{confint()}.
-#' @param seed random seed for reproducibility of the BSIR step (default is 123). The caller's random number stream is restored on exit. Only used when \code{savage_dickey = TRUE}.
+#' @param seed random seed for reproducibility of the simulations of \code{ghw = "model"} and of the BSIR step (default is 123). The caller's random number stream is restored on exit.
+#' @param ghw estimator of the Godambe-Huber-White (GHW) covariance behind the standard errors, intervals and Bayes factors: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted at the estimates, estimated from simulated observations (see \code{control}); \code{"sample"} takes them from the observed data, and needs more unique response patterns than free parameters.
+#' @param control a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations, each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.
 #'
 #' @details The likelihood-ratio interval of a parameter \eqn{\theta_k} is based on its profile pseudo-likelihood:
 #' for each value of \eqn{\theta_k}, the other parameters are set to the values that maximize the pseudo-likelihood
@@ -86,7 +88,7 @@
 #'
 #' @export
 #'
-dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, savage_dickey = FALSE, M = 1000, oversampling = 10, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, proposal_df = 5, lrt_intervals = FALSE, level = 0.95, seed = 123) {
+dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, savage_dickey = FALSE, M = 1000, oversampling = 10, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, proposal_df = 5, lrt_intervals = FALSE, level = 0.95, seed = 123, ghw = c("model", "sample"), control = list()) {
 
     # save the matched call for print and summary methods
     cl <- match.call()
@@ -102,8 +104,15 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     if (savage_dickey && !with_prior)
         stop("savage_dickey = TRUE requires with_prior = TRUE.")
     
-    # --- Random seed for the BSIR step (the caller's random state is restored on exit) ---
-    if(savage_dickey){
+    # --- Covariance estimator and its settings ---
+    ghw <- match.arg(ghw)
+    ctrl <- list(mc_draws = 1e5, mc_gibbs_iter = 5)
+    unknown <- setdiff(names(control), names(ctrl))
+    if (length(unknown)) stop("Unknown 'control' settings: ", paste(unknown, collapse = ", "), ".")
+    ctrl[names(control)] <- control
+
+    # --- Random seed for the simulations and the BSIR step (the caller's random state is restored on exit) ---
+    if(savage_dickey || ghw == "model"){
         had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
         if (had_seed) old_seed <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
         on.exit({
@@ -166,6 +175,11 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     # number of cores: the value given by the user, capped at the number of available cores minus one
     ncores <- max(1L, min(as.integer(ncores), parallel::detectCores() - 1L), na.rm = TRUE)
 
+    if (ghw == "sample") {
+        n_free <- if (is.null(structure)) n_pars else n_thresholds + sum(structure[lower.tri(structure)] == 1)
+        .check_sample_ghw(data, P, n_free)
+    }
+
     # cross-product terms for the pairwise associations
     cross_product_stats <- t(apply(data,1,function(x) {
         S <- x%*%t(x)
@@ -196,6 +210,7 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     pmles$structure <- structure
     pmles$ncores <- ncores
     pmles$level <- level # level of the Wald and likelihood-ratio intervals
+    pmles$ghw <- ghw
 
     # label the parameter vector
     n_thresholds <- sum(n_categories - 1)
@@ -210,21 +225,33 @@ dmrfit <- function(data, parinit = NULL, structure = NULL, with_prior = FALSE, s
     # free parameters: all thresholds, and the interactions present in the structure
     free_idx <- if (is.null(structure)) seq_len(n_pars) else which(c(rep(TRUE, n_thresholds), structure[lower.tri(structure)] == 1))
 
-    # --- GHW covariance of a constrained fit: from the free parameters only (the absent edges are not estimated),
-    # with the same construction as dmrf_deriv(): the GHW covariance of the pseudo-likelihood, H^-1 J H^-1, and with a prior
-    # the inverse of its inverse plus the prior precision ---
-    if (!is.null(structure)) {
+    # --- GHW covariance: dmrf_deriv() returns the sample-based one. The model-based one, and the sample-based one of a
+    # constrained fit, are built here from the free parameters only (the absent edges are not estimated): H^-1 J H^-1 of the
+    # pseudo-likelihood, and with a prior the inverse of its inverse plus the prior precision ---
+    if (ghw == "model" || !is.null(structure)) {
         lik <- if (with_prior) {
             dmrf_deriv(pars = pmles$argument, data = data, P = P, n_categories = n_categories, with_prior = FALSE,
                        ncores = ncores, thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
                        interactions_location = interactions_location, interactions_scale = interactions_scale)
         } else pmles$utils
-        H_free_inv <- solve(lik$hessian[free_idx, free_idx, drop = FALSE])
-        HW_free <- H_free_inv %*% lik$FisherInfo[free_idx, free_idx, drop = FALSE] %*% H_free_inv
-        if (with_prior) {
-            prior_precision <- (pmles$utils$hessian - lik$hessian)[free_idx, free_idx, drop = FALSE] # diagonal
-            HW_free <- solve(solve(HW_free) + prior_precision)
-        }
+        HW_free <- tryCatch({
+            V <- if (ghw == "model") {
+                .sigma_mb(at = pmles$argument, data = data, n_categories = n_categories, P = P, free_idx = free_idx,
+                          mc_draws = ctrl$mc_draws, mc_gibbs_iter = ctrl$mc_gibbs_iter, ncores = ncores)
+            } else {
+                H_free_inv <- solve(lik$hessian[free_idx, free_idx, drop = FALSE])
+                H_free_inv %*% lik$FisherInfo[free_idx, free_idx, drop = FALSE] %*% H_free_inv
+            }
+            if (with_prior) {
+                prior_precision <- (pmles$utils$hessian - lik$hessian)[free_idx, free_idx, drop = FALSE] # diagonal
+                V <- solve(solve(V) + prior_precision)
+            }
+            (V + t(V)) / 2
+        }, error = function(e) {
+            warning("The GHW covariance could not be computed: ", conditionMessage(e), " The standard errors are NA.",
+                    call. = FALSE)
+            matrix(NA_real_, length(free_idx), length(free_idx))
+        })
         HW <- matrix(0, n_pars, n_pars)
         HW[free_idx, free_idx] <- HW_free
         pmles$utils$HW <- HW
@@ -514,6 +541,7 @@ summary.dmrfit <- function(object, ...) {
         n_categories = n_categories,
         with_prior = object$with_prior,
         structured = object$structured,
+        ghw = object$ghw,
         savage_dickey = object$savage_dickey,
         intervals = .summary_intervals(object),
         level = .fit_level(object)
@@ -549,7 +577,7 @@ print.summary.dmrfit <- function(x, ...) {
     if (x$structured) cat("Network structure: constrained\n")
     cat("Nodes:", x$P, " Observations:", x$N,
         " Free parameters:", nrow(x$coefficients), "\n")
-    cat("Standard errors: Godambe-Huber-White (GHW) estimator\n")
+    cat("Standard errors: ", if (!is.null(x$ghw)) paste0(x$ghw, "-based "), "Godambe-Huber-White (GHW) estimator\n", sep = "")
     cat(paste0(rep("-", min(60, getOption("width"))), collapse = ""), "\n")
 
     cat("\nThresholds:\n")

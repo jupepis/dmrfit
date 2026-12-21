@@ -91,6 +91,67 @@
 }
 
 
+#' sigma_mb (internal)
+#' @description Model-based Godambe-Huber-White (GHW) covariance of the pseudo-likelihood at \code{at}, without the prior.
+#'   The expected negative Hessian H and the score covariance J are estimated from \code{mc_draws} response patterns
+#'   simulated at \code{at} (\code{mc_gibbs_iter} Gibbs iterations from randomly chosen observed patterns) and scaled to the
+#'   n observations. Returns H^-1 J H^-1 over the free parameters. It uses the current random number stream.
+#' @param at parameter vector [thresholds, interactions] at which the model is simulated and evaluated
+#' @param data data matrix whose first P columns are the responses (categories 0, ..., m-1)
+#' @param free_idx indices of the free parameters (all of them, except the absent edges of a constrained fit)
+#' @return a symmetric matrix of size length(free_idx)
+#' @noRd
+.sigma_mb <- function(at, data, n_categories, P, free_idx, mc_draws, mc_gibbs_iter, ncores) {
+    n <- nrow(data)
+    n_thresholds <- sum(n_categories - 1)
+
+    # --- thresholds [P x (m - 1)] and symmetric interactions [P x P] of the simulating model ---
+    thresholds <- matrix(0, P, max(n_categories) - 1)
+    position <- 0
+    for (p in seq_len(P)) {
+        for (h in seq_len(n_categories[p] - 1)) {
+            position <- position + 1
+            thresholds[p, h] <- at[position]
+        }
+    }
+    interactions <- matrix(0, P, P)
+    interactions[lower.tri(interactions)] <- at[-seq_len(n_thresholds)]
+    interactions <- interactions + t(interactions)
+
+    # --- simulated response patterns, started at observed ones ---
+    start <- data[sample.int(n, mc_draws, replace = TRUE), seq_len(P), drop = FALSE]
+    storage.mode(start) <- "integer"
+    patterns <- cpp_gibbs_sampler_omrf(mu = thresholds, sigma = interactions, n_categories = n_categories, N = mc_draws,
+                                       P = P, iter = mc_gibbs_iter, X_start = start, save_iter = FALSE)$X
+    d <- dmrf_deriv(pars = at, data = patterns, P = P, n_categories = n_categories, with_prior = FALSE, ncores = ncores,
+                    thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0, interactions_scale = 2.5)
+
+    # --- curvature and (centred) score covariance, scaled to the n observations ---
+    H <- d$hessian[free_idx, free_idx, drop = FALSE] * n / mc_draws
+    mean_score <- as.vector(d$gradient)[free_idx] / mc_draws # its sign is irrelevant below
+    J <- (d$FisherInfo[free_idx, free_idx, drop = FALSE] - mc_draws * tcrossprod(mean_score)) * n / mc_draws
+    H_inverse <- solve(H)
+    V <- H_inverse %*% J %*% H_inverse
+    (V + t(V)) / 2
+}
+
+
+#' check_sample_ghw (internal)
+#' @description The sample-based GHW covariance is singular when the data have no more unique response patterns than free
+#'   parameters.
+#' @param data data matrix whose first P columns are the responses
+#' @param n_free number of free parameters
+#' @return NULL, invisibly
+#' @noRd
+.check_sample_ghw <- function(data, P, n_free) {
+    n_unique <- nrow(unique(data[, seq_len(P), drop = FALSE]))
+    if (n_unique <= n_free)
+        stop("ghw = \"sample\" needs more unique response patterns than free parameters, but data has ", n_unique,
+             " patterns for ", n_free, " parameters. Use ghw = \"model\" (the default).", call. = FALSE)
+    return(invisible(NULL))
+}
+
+
 #' core_scales (internal)
 #' @description Anchor and rescaling factors of the coordinate-rescaled (CoRe) pseudo-posterior, whose target is the
 #'   pseudo-likelihood at eta(beta) = eta_star + A^-1 (beta - eta_star), A = new_scale %*% current_scale, times the prior
@@ -99,12 +160,13 @@
 #'   values or values larger than 20 in absolute value) the pseudo-posterior mode is used instead, with a warning.
 #' @param data data matrix with the responses and the cross-product columns, as passed to cpp_optimize()
 #' @param mode pseudo-posterior mode, where the Godambe-Huber-White (GHW) covariance is evaluated
+#' @param ghw estimator of the GHW covariance, "model" (simulated at the mode, see .sigma_mb()) or "sample"
 #' @return a list with eta_star, anchor ("MPLE" or "pseudo-posterior mode"), current_scale (upper Cholesky factor of the
 #'   negative Hessian of the log pseudo-likelihood at eta_star) and new_scale (lower Cholesky factor of the GHW
 #'   covariance)
 #' @noRd
 .core_scales <- function(data, mode, n_categories, P, ncores, thresholds_alpha, thresholds_beta, interactions_location,
-                         interactions_scale) {
+                         interactions_scale, ghw, mc_draws, mc_gibbs_iter) {
     deriv <- function(pars) {
         dmrf_deriv(pars = pars, data = data, P = P, n_categories = n_categories, with_prior = FALSE, ncores = ncores,
                    thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
@@ -129,7 +191,12 @@
     }
 
     # --- Current scale from the curvature at the anchor, new scale from the GHW covariance at the mode ---
-    Sigma <- deriv(mode)$HW
+    Sigma <- if (ghw == "model") {
+        .sigma_mb(at = mode, data = data, n_categories = n_categories, P = P, free_idx = seq_along(mode),
+                  mc_draws = mc_draws, mc_gibbs_iter = mc_gibbs_iter, ncores = ncores)
+    } else {
+        deriv(mode)$HW
+    }
     list(eta_star = eta_star, anchor = anchor, current_scale = chol(deriv(eta_star)$hessian),
          new_scale = t(chol((Sigma + t(Sigma)) / 2)))
 }

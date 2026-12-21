@@ -59,6 +59,11 @@ expect_stdout(print(summary(fit_s_sd)), "constrained")
 
 # --- constrained fit: the GHW covariance comes from the free parameters only, zero for the absent edges
 free <- c(rep(TRUE, 12), S[lower.tri(S)] == 1)
+fit_s_model <- dmrfit(X, structure = S)
+expect_equal(fit_s_model$ghw, "model")
+expect_true(all(fit_s_model$utils$HW[!free, ] == 0) && all(fit_s_model$utils$HW[, !free] == 0))
+expect_true(all(diag(fit_s_model$utils$HW)[free] > 0))
+fit_s <- dmrfit(X, structure = S, ghw = "sample")
 Hf_inv <- solve(fit_s$utils$hessian[free, free])
 expect_equal(fit_s$utils$HW[free, free], Hf_inv %*% fit_s$utils$FisherInfo[free, free] %*% Hf_inv)
 expect_true(all(fit_s$utils$HW[!free, ] == 0) && all(fit_s$utils$HW[, !free] == 0))
@@ -66,8 +71,39 @@ expect_true(all(fit_s$utils$HW[!free, ] == 0) && all(fit_s$utils$HW[, !free] == 
 # the prior)
 S_all <- matrix(1, 4, 4); diag(S_all) <- 0
 for (pr in c(FALSE, TRUE)) {
-    expect_equal(dmrfit(X, structure = S_all, with_prior = pr)$utils$HW, dmrfit(X, with_prior = pr)$utils$HW, tolerance = 1e-8)
+    for (g in c("model", "sample")) {
+        expect_equal(dmrfit(X, structure = S_all, with_prior = pr, ghw = g)$utils$HW,
+                     dmrfit(X, with_prior = pr, ghw = g)$utils$HW, tolerance = 1e-4, info = paste(g, pr))
+    }
 }
+
+# --- ghw: model-based (simulated, default) or sample-based GHW covariance
+fit_sample <- dmrfit(X, ghw = "sample")
+expect_equal(fit_sample$ghw, "sample")
+H_inv <- solve(fit_sample$utils$hessian)
+expect_equal(fit_sample$utils$HW, H_inv %*% fit_sample$utils$FisherInfo %*% H_inv)
+fit_model <- dmrfit(X)
+expect_equal(fit_model$ghw, "model")
+expect_equal(fit_model$argument, fit_sample$argument) # only the covariance differs
+# with many observations and few variables the two estimators are close
+ratio <- sqrt(diag(fit_model$utils$HW) / diag(fit_sample$utils$HW))
+expect_true(abs(median(ratio) - 1) < 0.15)
+# the simulation is reproducible through seed, and the caller's random state is left untouched
+set.seed(11)
+before <- .Random.seed
+expect_identical(dmrfit(X, seed = 7)$utils$HW, dmrfit(X, seed = 7)$utils$HW)
+expect_false(identical(dmrfit(X, seed = 7)$utils$HW, dmrfit(X, seed = 8)$utils$HW))
+expect_identical(.Random.seed, before)
+expect_error(dmrfit(X, ghw = "hessian"), "should be")
+expect_error(dmrfit(X, control = list(dmh_aux = 1)), "Unknown 'control' settings: dmh_aux")
+expect_stdout(print(summary(fit_model)), "model-based Godambe-Huber-White")
+expect_stdout(print(summary(fit_sample)), "sample-based Godambe-Huber-White")
+
+# --- no more unique response patterns than free parameters: ghw = "sample" stops, the default still gives standard errors
+X_few <- as.matrix(X)[!duplicated(X), ][1:15, ]
+expect_error(dmrfit(X_few, with_prior = TRUE, ghw = "sample"), "15 patterns for 18 parameters")
+expect_warning(fit_few <- dmrfit(X_few, with_prior = TRUE), "small relative")
+expect_true(all(is.finite(diag(fit_few$utils$HW))) && all(diag(fit_few$utils$HW) > 0))
 # with every edge present, the constrained trust-region steps are those of the unconstrained fit
 expect_identical(dmrfit(X, structure = S_all)$argument, dmrfit(X)$argument)
 

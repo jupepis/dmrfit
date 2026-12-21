@@ -20,7 +20,9 @@ dmrfit(
   proposal_df = 5,
   lrt_intervals = FALSE,
   level = 0.95,
-  seed = 123
+  seed = 123,
+  ghw = c("model", "sample"),
+  control = list()
 )
 }
 \arguments{
@@ -60,7 +62,11 @@ free parameter, a warning suggests them.}
 and the likelihood-ratio intervals, so that both are at the same level. It is also the default level of
 \code{confint()}.}
 
-\item{seed}{random seed for reproducibility of the BSIR step (default is 123). The caller's random number stream is restored on exit. Only used when \code{savage_dickey = TRUE}.}
+\item{seed}{random seed for reproducibility of the simulations of \code{ghw = "model"} and of the BSIR step (default is 123). The caller's random number stream is restored on exit.}
+
+\item{ghw}{estimator of the Godambe-Huber-White (GHW) covariance behind the standard errors, intervals and Bayes factors: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted at the estimates, estimated from simulated observations (see \code{control}); \code{"sample"} takes them from the observed data, and needs more unique response patterns than free parameters.}
+
+\item{control}{a list of settings of \code{ghw = "model"}: \code{mc_draws} (1e5) simulated observations, each obtained with \code{mc_gibbs_iter} (5) Gibbs iterations.}
 }
 \value{
 an object of class \code{dmrfit}, a list including the estimates (\code{argument}), the value, gradient,

@@ -15,6 +15,10 @@
 #'   posterior based on the full likelihood with the double Metropolis-Hastings algorithm (Liang, 2010). DMH simulates auxiliary data at every
 #'   iteration and is much slower than the other methods (minutes to hours instead of seconds, depending on the
 #'   network size and \code{control$dmh_aux}); \code{"core"} runs at the cost of the pseudo-posterior sampler.
+#' @param ghw estimator of the Godambe-Huber-White (GHW) covariance to which \code{method = "core"} rescales the
+#'   pseudo-likelihood: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted
+#'   at the pseudo-posterior mode, estimated from simulated observations (see \code{control}); \code{"sample"} takes them
+#'   from the observed data, and needs more unique response patterns than parameters.
 #' @param nsim number of posterior draws kept after burn-in. Default is 1000.
 #' @param burnin number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. Default is 1000.
 #' @param ncores number of cores used to compute the gradient, Hessian and pseudo-likelihood in parallel when finding the pseudo-posterior mode. It is capped at the number of available cores minus one, and has no effect when the package was built without OpenMP support. Default is 1.
@@ -28,10 +32,11 @@
 #' @param control a list of tuning settings, each with a default: \code{adaptive_stage} (500) iterations of the
 #'   initial adaptive stage; \code{max_states} (1e6) largest number of response patterns for \code{method = "exact"};
 #'   \code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs iterations per iteration of
-#'   \code{method = "dmh"}.
+#'   \code{method = "dmh"}; \code{mc_draws} (1e5) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
+#'   iterations for \code{ghw = "model"}.
 #' @param scale removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.
 #'
-#' @return an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method (\code{method}), for \code{method = "core"} the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
+#' @return an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method (\code{method}), for \code{method = "core"} the covariance estimator (\code{ghw}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
 #'
 #' @references Arena, G. and Marsman, M. (2026). Bayesian inference for discrete Markov random fields through
 #' coordinate rescaling. arXiv preprint. \doi{10.48550/arXiv.2601.17205}
@@ -66,7 +71,7 @@
 #'
 #' @export
 #'
-dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"), nsim = 1e03, burnin = 1e03, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list(), scale) {
+dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"), ghw = c("model", "sample"), nsim = 1e03, burnin = 1e03, ncores = 1, thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0.0, interactions_scale = 2.5, sigma2 = 1.0, seed = 123, progress = TRUE, control = list(), scale) {
 
     # save the matched call for print and summary methods
     cl <- match.call()
@@ -87,7 +92,12 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
         stop("'scale' was removed in dmrfit 0.2.0, together with \"mch\" and \"rm\": the pseudo-likelihood is rescaled to ",
              "the Godambe-Huber-White (GHW) covariance. Remove the argument.")
     method <- match.arg(method)
-    ctrl <- list(adaptive_stage = 500, max_states = 1e6, dmh_aux = 25000, dmh_gibbs_iter = 5)
+    ghw_given <- !missing(ghw)
+    ghw <- match.arg(ghw)
+    if (method != "core" && ghw_given)
+        warning("'ghw' is only used when method = \"core\"; it is ignored for method = \"", method, "\".")
+    ctrl <- list(adaptive_stage = 500, max_states = 1e6, dmh_aux = 25000, dmh_gibbs_iter = 5, mc_draws = 1e5,
+                 mc_gibbs_iter = 5)
     unknown <- setdiff(names(control), names(ctrl))
     if (length(unknown)) stop("Unknown 'control' settings: ", paste(unknown, collapse = ", "), ".")
     ctrl[names(control)] <- control
@@ -147,6 +157,8 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
     # number of cores: the value given by the user, capped at the number of available cores minus one
     ncores <- max(1L, min(as.integer(ncores), parallel::detectCores() - 1L), na.rm = TRUE)
 
+    if (method == "core" && ghw == "sample") .check_sample_ghw(data, P, n_pars)
+
     # cross-product terms for the pairwise associations
     data_raw <- data # the P variables only (input of the samplers)
     cross_product_stats <- t(apply(data,1,function(x) {
@@ -176,7 +188,8 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
         core <- tryCatch(
             .core_scales(data = data, mode = mode_pseudo, n_categories = n_categories, P = P, ncores = ncores,
                          thresholds_alpha = thresholds_alpha, thresholds_beta = thresholds_beta,
-                         interactions_location = interactions_location, interactions_scale = interactions_scale),
+                         interactions_location = interactions_location, interactions_scale = interactions_scale,
+                         ghw = ghw, mc_draws = ctrl$mc_draws, mc_gibbs_iter = ctrl$mc_gibbs_iter),
             error = function(e) {
                 warning("The rescaling of method = \"core\" failed: ", conditionMessage(e), " Returning NULL.")
                 NULL
@@ -217,6 +230,7 @@ dmrfit_bayes <- function(data, parinit = NULL, method = c("core", "exact", "dmh"
     pmles$acceptance <- out$acceptance
     pmles$seconds_elapsed <- out$seconds_elapsed
     pmles$method <- method
+    pmles$ghw <- if (method == "core") ghw # NULL for the other methods
     pmles$anchor <- core$anchor # NULL for the other methods
 
     # label the parameter vector
@@ -361,6 +375,7 @@ summary.dmrfit_bayes <- function(object, ...) {
         seconds_elapsed  = object$seconds_elapsed,
         method           = object$method,
         scale            = object$scale,
+        ghw              = object$ghw,
         nsim             = ncol(object$draws),
         mess             = object$mess,
         savage_dickey    = object$savage_dickey
@@ -402,7 +417,7 @@ print.dmrfit_bayes <- function(x, ...) {
     cat("\nPairwise interactions (posterior mode):\n")
     print(round(pars[inter_idx], 4))
 
-    cat("\nPosterior:", .method_label(x$method, x$scale), "\n")
+    cat("\nPosterior:", .method_label(x$method, x$scale, x$ghw), "\n")
     cat("MCMC samples:", ncol(x$draws),
         " Acceptance rate:", round(x$acceptance, 3),
         " Elapsed:", round(x$seconds_elapsed, 1), "sec\n")
@@ -432,7 +447,7 @@ print.summary.dmrfit_bayes <- function(x, ...) {
     cat("Discrete Markov Random Field")
     if (all(x$n_categories == 2)) cat(" (Ising)")
     cat("\n")
-    cat("Estimation method: Bayesian (FisherMALA),", .method_label(x$method, x$scale), "\n")
+    cat("Estimation method: Bayesian (FisherMALA),", .method_label(x$method, x$scale, x$ghw), "\n")
     cat("Nodes:", x$P, " Observations:", x$N,
         " Parameters:", nrow(x$coefficients), "\n")
     cat("MCMC samples:", x$nsim,
@@ -592,13 +607,16 @@ print.summary.dmrfit_bayes <- function(x, ...) {
 #'   the method argument)
 #' @param scale the rescaling covariance of a method = "core" fit of dmrfit 0.1.x ("ghw", "mch" or "rm"), NULL for
 #'   later fits (GHW)
+#' @param ghw estimator of the GHW covariance ("model" or "sample"; NULL for fits of dmrfit 0.1.x)
 #' @return a character string
 #' @noRd
-.method_label <- function(method, scale) {
+.method_label <- function(method, scale, ghw = NULL) {
+    estimator <- if (is.null(ghw)) "" else paste0(ghw, "-based ")
     if (is.null(method)) return("coordinate-rescaled pseudo-posterior (Godambe-Huber-White covariance)")
     switch(method,
            core = paste0("coordinate-rescaled pseudo-posterior (",
-                         switch(if (is.null(scale)) "ghw" else scale, ghw = "Godambe-Huber-White covariance", mch = "Monte Carlo Hessian at the pseudo-posterior mode",
+                         switch(if (is.null(scale)) "ghw" else scale,
+                                ghw = paste0(estimator, "Godambe-Huber-White covariance"), mch = "Monte Carlo Hessian at the pseudo-posterior mode",
                                 rm = "Monte Carlo Hessian at the Robbins-Monro estimate of the full-posterior mode"), ")"),
            adacore = "coordinate-rescaled pseudo-posterior (Godambe-Huber-White covariance adapted during burn-in)",
            exact = "full-likelihood posterior (exact normalizing constant)",

@@ -8,6 +8,7 @@ dmrfit_bayes(
   data,
   parinit = NULL,
   method = c("core", "exact", "dmh"),
+  ghw = c("model", "sample"),
   nsim = 1000,
   burnin = 1000,
   ncores = 1,
@@ -34,6 +35,11 @@ posterior based on the full likelihood with the double Metropolis-Hastings algor
 iteration and is much slower than the other methods (minutes to hours instead of seconds, depending on the
 network size and \code{control$dmh_aux}); \code{"core"} runs at the cost of the pseudo-posterior sampler.}
 
+\item{ghw}{estimator of the Godambe-Huber-White (GHW) covariance to which \code{method = "core"} rescales the
+pseudo-likelihood: \code{"model"} (default) takes the expected curvature and score covariance under the model fitted
+at the pseudo-posterior mode, estimated from simulated observations (see \code{control}); \code{"sample"} takes them
+from the observed data, and needs more unique response patterns than parameters.}
+
 \item{nsim}{number of posterior draws kept after burn-in. Default is 1000.}
 
 \item{burnin}{number of burn-in iterations, after an initial adaptive stage of \code{control$adaptive_stage} iterations. Default is 1000.}
@@ -57,12 +63,13 @@ network size and \code{control$dmh_aux}); \code{"core"} runs at the cost of the 
 \item{control}{a list of tuning settings, each with a default: \code{adaptive_stage} (500) iterations of the
 initial adaptive stage; \code{max_states} (1e6) largest number of response patterns for \code{method = "exact"};
 \code{dmh_aux} (25000) and \code{dmh_gibbs_iter} (5) auxiliary draws and Gibbs iterations per iteration of
-\code{method = "dmh"}.}
+\code{method = "dmh"}; \code{mc_draws} (1e5) and \code{mc_gibbs_iter} (5) simulated observations and Gibbs
+iterations for \code{ghw = "model"}.}
 
 \item{scale}{removed in dmrfit 0.2.0, with its options \code{"mch"} and \code{"rm"}: giving it is an error.}
 }
 \value{
-an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method (\code{method}), for \code{method = "core"} the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
+an object of class \code{dmrfit_bayes} (also of class \code{dmrfit}), including the pseudo-posterior mode (\code{argument}), the posterior draws (\code{draws}, a matrix with parameters by rows and iterations by columns), the acceptance rate (\code{acceptance}), the sampling method (\code{method}), for \code{method = "core"} the covariance estimator (\code{ghw}) and the point around which the pseudo-likelihood was rescaled (\code{anchor}: \code{"MPLE"}, the maximum pseudo-likelihood estimate, or \code{"pseudo-posterior mode"} when that does not exist), the Savage-Dickey Bayes factors with the effective sample size of each parameter (\code{savage_dickey}; the posterior density of an interaction at zero is a Gaussian kernel estimate, or, when few draws lie near zero, the density of a normal distribution with the mean and standard deviation of the draws, as recorded in \code{savage_dickey$density_at_zero}), and the multivariate effective sample size of the draws (\code{mess}; Vats, Flegal and Jones, 2019), which is \code{NA} when there are fewer than \code{P + 1} batches of \code{floor(sqrt(nsim))} draws per parameter.
 }
 \description{
 Bayesian inference for a discrete Markov random field (Ising or ordinal) by Markov chain Monte Carlo.

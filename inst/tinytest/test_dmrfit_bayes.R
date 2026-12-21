@@ -40,6 +40,19 @@ expect_equal(fits$core$method, "core")
 expect_equal(fits$core$anchor, "MPLE")
 expect_null(fits$exact$anchor)
 
+# --- ghw: model-based (default) or sample-based target covariance, only used by method = "core"
+expect_equal(fits$core$ghw, "model")
+expect_null(fits$exact$ghw)
+fit_sample <- quiet_fit(ghw = "sample")
+expect_equal(fit_sample$ghw, "sample")
+expect_false(identical(fit_sample$draws, fits$core$draws))
+expect_stdout(print(fit_sample), "sample-based Godambe-Huber-White")
+expect_stdout(print(summary(fits$core)), "model-based Godambe-Huber-White")
+expect_warning(dmrfit_bayes(X, method = "exact", ghw = "sample", nsim = 50, burnin = 50, progress = FALSE), "'ghw' is only used")
+X_few <- as.matrix(X)[!duplicated(X), ][1:10, ]
+expect_error(dmrfit_bayes(X_few, ghw = "sample"), "Use ghw = \\\"model\\\"")
+expect_inherits(suppressWarnings(dmrfit_bayes(X_few, nsim = 50, burnin = 50, progress = FALSE)), "dmrfit_bayes")
+
 # --- no maximum pseudo-likelihood estimate (B = 1 only when A = 1): anchor at the pseudo-posterior mode, with a warning
 A <- as.integer(X$D3 > 1)
 X_sep <- cbind(A = A, B = A * as.integer(X$D6 > 1), C = as.integer(X$D7 > 1))

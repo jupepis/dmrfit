@@ -14,9 +14,10 @@ fit <- dmrfit:::cpp_optimize(data = X_suff, parinit = rep(0, n_pars), n_categori
                              thresholds_beta = 0.5, interactions_location = 0, interactions_scale = 2.5)
 mode <- as.vector(fit$argument)
 # anchor and likelihood-only rescaling factors of the CoRe target
+set.seed(5) # the model-based GHW covariance is simulated
 core <- dmrfit:::.core_scales(data = X_suff, mode = mode, n_categories = n_categories, P = P, ncores = 1L,
                               thresholds_alpha = 0.5, thresholds_beta = 0.5, interactions_location = 0,
-                              interactions_scale = 2.5)
+                              interactions_scale = 2.5, ghw = "model", mc_draws = 2e4, mc_gibbs_iter = 5)
 patterns <- as.matrix(expand.grid(lapply(n_categories, function(m) 0:(m - 1))))
 X_states <- dmrfit:::cpp_build_permutations_stats(permutations = patterns, n_pars = n_pars, n_thresholds = n_thresholds,
                                                   n_categories = n_categories)
