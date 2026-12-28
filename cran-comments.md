@@ -13,6 +13,8 @@ Version 0.2.0 brings the Bayesian methods in line with the revised accompanying 
 ## Test environments
 
 * local: macOS 27.2 (aarch64), R 4.5.2
+* GitHub Actions: Windows (R release), Ubuntu (R devel, release, oldrel-1)
+* win-builder: R devel
 
 ## R CMD check results
 
