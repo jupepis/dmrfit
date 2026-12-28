@@ -1,6 +1,6 @@
 # Edge selection with spike-and-slab priors (paper code): data preparation, the CoRe ingredients, and a wrapper for
-# the pseudo-likelihood and CoRe edge-selection samplers (src/paper-pseudo-edge.cpp, src/paper-core-edge.cpp).
-# Simulation drivers follow in this file.
+# the pseudo-likelihood, CoRe, exact-likelihood and DMH-MoMS edge-selection samplers (src/paper-pseudo-edge.cpp,
+# src/paper-core-edge.cpp, src/paper-exact-edge.cpp, src/paper-dmh-edge.cpp).
 
 #' Prepare data for the edge-selection samplers
 #'
