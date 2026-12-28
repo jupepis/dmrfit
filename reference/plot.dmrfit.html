@@ -57,7 +57,7 @@ Godambe-Huber-White (GHW) covariance.
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">dmrfit</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.2.0</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.0</span>
       </span>
     </div>
 
@@ -67,9 +67,6 @@ Godambe-Huber-White (GHW) covariance.
 </li>
 <li>
   <a href="../reference/index.html">Reference</a>
-</li>
-<li>
-  <a href="../news/index.html">Changelog</a>
 </li>
       </ul><ul class="nav navbar-nav navbar-right"><li>
   <a href="https://github.com/jupepis/dmrfit/" class="external-link">
@@ -87,7 +84,7 @@ Godambe-Huber-White (GHW) covariance.
   <div class="col-md-9 contents">
     <div class="page-header">
     <h1>Plot a fitted discrete Markov random field</h1>
-    <small class="dont-index">Source: <a href="https://github.com/jupepis/dmrfit/blob/main/R/plot.R" class="external-link"><code>R/plot.R</code></a></small>
+    <small class="dont-index">Source: <a href="https://github.com/jupepis/dmrfit/blob/Psychometrika/R/plot.R" class="external-link"><code>R/plot.R</code></a></small>
     <div class="hidden name"><code>plot.dmrfit.Rd</code></div>
     </div>
 
@@ -268,7 +265,8 @@ coordinate rescaling. arXiv preprint. <a href="https://doi.org/10.48550/arXiv.26
 <span class="r-plt img"><img src="plot.dmrfit-3.png" alt="" width="700" height="433"></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># trace and density of the posterior draws</span></span></span>
-<span class="r-in"><span><span class="va">fit_bayes</span> <span class="op">&lt;-</span> <span class="fu"><a href="dmrfit_bayes.html">dmrfit_bayes</a></span><span class="op">(</span><span class="va">rads2</span><span class="op">[</span>, <span class="va">items</span><span class="op">]</span>, progress <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit_bayes</span> <span class="op">&lt;-</span> <span class="fu"><a href="dmrfit_bayes.html">dmrfit_bayes</a></span><span class="op">(</span><span class="va">rads2</span><span class="op">[</span>, <span class="va">items</span><span class="op">]</span>, nsim <span class="op">=</span> <span class="fl">500</span>, burnin <span class="op">=</span> <span class="fl">300</span>, progress <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></span>
+<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>Savage-Dickey: the smallest effective sample size of the interactions is 58.1; the Bayes factors may be unreliable. Consider increasing 'nsim'.</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit_bayes</span>, type <span class="op">=</span> <span class="st">"trace"</span><span class="op">)</span></span></span>
 <span class="r-plt img"><img src="plot.dmrfit-4.png" alt="" width="700" height="433"></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">fit_bayes</span>, type <span class="op">=</span> <span class="st">"density"</span>, pars <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"theta[2,1]"</span>, <span class="st">"mu[1,1]"</span><span class="op">)</span><span class="op">)</span></span></span>
