@@ -13,7 +13,7 @@
 // @param freq frequency of each pattern [N]
 // @param n_categories number of categories per node [P]
 // @param pars initial parameters beta [n_pars], thresholds then interactions (all edges start present)
-// @param eta_star anchor of the map: pseudo-posterior mode of the full model [n_pars]
+// @param eta_star anchor of the map: maximum pseudo-likelihood estimate of the full model, without the prior [n_pars]
 // @param Ainv inverse rescaling matrix [n_pars x n_pars]. A = Gamma L', with L L' = -H (H the Hessian of the log
 //        pseudo-likelihood at eta_star) and Gamma Gamma' = V the target covariance (likelihood only)
 // @param nsim number of kept iterations (after thinning)

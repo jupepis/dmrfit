@@ -31,8 +31,8 @@
 //       falls below L / 2.
 //   (2) FisherMALA block move as in dmrfit's DMH: new draws at the proposal give the gradient there and, together with
 //       the current draws, the ratio of normalizing constants. If the move is accepted, they become the current draws.
-// So the draws of an edge pass are never older than the pass, and their Monte Carlo error does not carry over from
-// one iteration to the next.
+// So the draws of an edge pass were made at the state it starts from, either for this pass or in the block move of
+// the previous iteration.
 //
 // Per iteration the sampler records the smallest effective sample size of the weights in the edge pass, whether new
 // draws were made at the start of the pass, and the number of new sets of draws made within it.
